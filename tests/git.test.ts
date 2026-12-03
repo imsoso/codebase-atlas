@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import { compare, markSymbols } from '../apps/cli/src/changes.ts';
+import { git, prepareInput } from '../apps/cli/src/input.ts';
+import { graphs } from './helpers.ts';
+import { changeRepo } from './change-repo.ts';
+
+test('compares Git trees without changing local branch or dirty files', async t => {
+  const { directory, base, head } = await changeRepo(t);
+  const contents = 'export const dirty = true;\n';
+  await writeFile(join(directory, 'src/run.ts'), contents);
+  const { input, full } = await graphs(join(directory, 'src'), 'main');
+  const result = await compare(input, 'baseline-tag');
+  assert.deepEqual(result.comparison, { status: 'ready', requestedBase: 'baseline-tag', baseSha: base, changedFileCount: 6 });
+  const changes = result.changes!;
+  assert.equal(changes.headSha, head);
+  assert.equal(changes.files['src/new.ts'].previousPath, 'src/old.ts');
+  assert.equal(changes.files['src/remove.ts'].status, 'deleted');
+  assert.equal(changes.files['src/add.ts'].added, 1);
+  assert.deepEqual(changes.files['src/run.ts'].currentRanges, [{ startLine: 2, endLine: 2 }]);
+  assert.equal(changes.files['src/image.dat'].binary, true);
+  assert.equal(changes.files['src/across.ts'].status, 'added');
+  assert.equal(changes.files['src/across.ts'].added, 20);
+  markSymbols(full, changes);
+  assert.deepEqual(changes.files['src/run.ts'].symbolIds, [full.symbols.find(symbol => symbol.name === 'first')!.id]);
+  assert.equal((await readFile(join(directory, 'src/run.ts'), 'utf8')), contents);
+  assert.equal((await git(directory, ['branch', '--show-current'])).toString().trim(), 'main');
+  assert.match(await input.source('src/run.ts'), /return 9/);
+  const quiet = await prepareInput(join(directory, 'unchanged'), head);
+  const unchanged = await compare(quiet, base);
+  assert.deepEqual(unchanged.comparison, { status: 'ready', requestedBase: base, baseSha: base, changedFileCount: 0 });
+  assert.deepEqual(Object.keys(unchanged.changes!.files), []);
+  const unavailable = await compare(quiet, 'does-not-exist');
+  assert.equal(unavailable.comparison.status, 'unavailable');
+  if (unavailable.comparison.status === 'unavailable') assert.equal(unavailable.comparison.failureStage, 'resolve');
+});

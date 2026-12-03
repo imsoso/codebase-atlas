@@ -2,7 +2,7 @@
 
 第一条可交付链路是用本地 TS/JS fixture 打开浏览器地图，找到包入口，点击重导出的符号，并定位到正确的声明行。先用这条链路联通 CLI、解析、布局、渲染和源码 API，再接远端仓库、Git 变更和 15 秒导览。[MVP 规划与数据流](./mvp-plan.md)
 
-本文中的目录、命令和接口是实现约定。当前仓库处于文档阶段。技术栈沿用规划中的推荐方案，即 Node.js 22+、npm workspaces、TypeScript 6.x Compiler API、ELK Layered、PixiJS v8 和 React。
+本文中的目录、命令和接口是实现约定。实现采用 Node.js 22+、npm workspaces、TypeScript 6.x Compiler API、ELK Layered、PixiJS v8 和 React。
 
 ## 1. 实现顺序
 
@@ -85,7 +85,7 @@ Git 比较以两个已解析提交树为输入。热度使用新增与删除行�
 | `/api/v1/snapshots/{snapshotId}/overview` | 仓库元数据、模块边界、模块聚合边、`evidenceFiles`、初始视口、本次运行的 `comparison`（`ready` 时含 `changedFileCount`）和布局版本 |
 | `/api/v1/snapshots/{snapshotId}/modules/{moduleId}` | 文件位置、模块内依赖、入口文件及可请求的符号分片 |
 | `/api/v1/snapshots/{snapshotId}/files/{fileId}` | 文件元数据、进出边、导出符号、按本文件声明的 `symbolId` 索引的 `symbolBounds`、同文件与跨文件静态调用引用、可选热区。重导出符号的坐标从声明文件分片获取。跨分片边由前端按边 ID 合并 |
-| `/api/v1/snapshots/{snapshotId}/source/{fileId}?line=599` | 以目标行居中的源码窗口。总览阶段已索引的证据文件可直接读取。返回实际开始行、结束行、目标行、源码文本和可计算时的固定 GitHub 链接。单次返回最多 120 行并设置响应字节上限 |
+| `/api/v1/snapshots/{snapshotId}/source/{fileId}?line=627` | 以目标行居中的源码窗口。总览阶段已索引的证据文件可直接读取。返回实际开始行、结束行、目标行、源码文本和可计算时的固定 GitHub 链接。单次返回最多 120 行并设置响应字节上限 |
 | `/api/v1/snapshots/{snapshotId}/tour` | 校验后的预设或生成的计划，包含 15 秒关键帧以及预取对象。找不到有源码位置的起终点时返回导览不可用的原因 |
 
 参数格式无效返回 `400`，对象未知返回 `404`，快照过期或工作区文件更新返回 `409`，分片处理中返回 `503`，分片生成失败返回 `500`。错误体固定为 `error` 对象，含 `code` 和 `message`。状态接口允许在失败状态继续读取诊断。总览已可用时若后续明细失败，界面保留现有总览并显示失败阶段。源码窗口使用 `Cache-Control: no-store`，确保打开文件时触发工作区变动校验。指定提交的源码按所选 Git 树读取。链接只有在已知 GitHub 仓库与准确提交时才生成，路径片段分别编码。
@@ -127,7 +127,7 @@ React 管理查询、选择和源码侧栏，PixiJS 管理相机、画布对象�
 | `npm run test:e2e` | `tests/fixtures/small-tour` 使用固定小仓库和视口，先断言目标 `Runner` 的原始适屏倍率低于符号层上切阈值 | 从文件层分别手动聚焦和播放到 `15000 ms`。两次都选中同一 `symbolId`、聚焦同一世界坐标包围盒并打开同一声明行。两次都断言当前投影为符号层，并对目标区域做画布截图断言，确认其中可见 `Runner` 节点与标签 |
 | `npm run test:e2e` | 本机服务同源和请求头验证 | 实际发布地址可读取页面、状态与源码。非预期 Host 或跨源 Origin 得到 `403`，响应正文不含文件内容，且不提供允许跨域读取的响应头 |
 | `npm run test:e2e` | 将明细生成停在 `overview-ready` | 点击聚合边后可立即打开证据语句，已索引文件的明细返回 `503`，未知文件 ID 返回 `404`。转为 `ready` 后，现有 `fileId` 与源位置保持一致 |
-| `npm run test:e2e` 的联网验收 | MVP 规划中的公开 URL 与固定 SHA | Git 获取、模块总览、真实重导出、`Runner` 第 599 行和固定链接一致。失败报告获取、解析或渲染的具体阶段 |
+| `npm run test:e2e` 的联网验收 | MVP 规划中的公开 URL 与固定 SHA | Git 获取、模块总览、真实重导出、`Runner` 第 627 行和固定链接一致。失败报告获取、解析或渲染的具体阶段 |
 | `npm run test:e2e` 的联网验收 | 从空对象库浅拉取固定目标与其父提交作为基线 | 目标抓取后先断言基线对象缺失，再验证 CLI 独立获取基线。输出记录两个准确 SHA，并为 `packages/agents-core/src/metadata.ts` 生成同时含新增和删除行的统计 |
 | 打包验收 | 干净临时目录安装 tarball，分析路径在安装目录之外 | npm bin 启动、页面静态资源加载、`--json` 输出可反序列化，停止后本机端口释放 |
 

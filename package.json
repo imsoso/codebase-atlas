@@ -1,0 +1,25 @@
+{
+  "name": "codebase-atlas-workspace",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "build": "npm run build -w @atlas/viewer && npm run build -w codebase-atlas",
+    "dev": "npm run build && node apps/cli/dist/cli.js tests/fixtures/workspace --no-open",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:analyzer": "node --test tests/analyzer.test.ts tests/git.test.ts",
+    "test:map": "node --test tests/map.test.ts",
+    "test:e2e": "npm run build && node --test tests/e2e.test.ts tests/browser.test.ts",
+    "test:online": "npm run build && node --test tests/online.test.ts",
+    "test:release": "npm run build && node --test tests/release.test.ts",
+    "demo": "npm run build && node tests/demo.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "playwright": "1.65.0",
+    "typescript": "6.0.3"
+  }
+}

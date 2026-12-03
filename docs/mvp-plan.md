@@ -4,7 +4,7 @@
 
 产品参考 Show HN 的代码地图概念。首版交付本地 CLI 和浏览器里的只读地图，接受本地目录与公开 GitHub Repo URL。默认分析、地图、导览均可在没有模型 API 的环境运行。本地 LLM 或第三方 LLM 摘要仅作为后续可选增强。在线代码编辑、完整 IDE、云端托管、账号和付费墙均排除在 v0.1 范围外。[Show HN 讨论](https://news.ycombinator.com/item?id=50703816)
 
-本文的 CLI、接口、耗时和发布项都是开发约定与验收目标，当前项目处于规划阶段。
+本文记录 CLI、接口、演示分镜和发布验收目标。
 
 ## 1. 技术选型与数据流
 
@@ -102,7 +102,7 @@ codebase-atlas/
 
 ## 3. 30 秒演示视频
 
-样本选 `openai/openai-agents-js` 的提交 `8aeac0eb255dbdff9adcdc65a0eae638cbcea74f`。镜头从 `packages/agents-core` 公共入口 `src/index.ts` 沿着已核对的 `re-export` 进入 `src/run.ts`，落在 `Runner` 声明（第 599 行）。[公共入口](https://github.com/openai/openai-agents-js/blob/8aeac0eb255dbdff9adcdc65a0eae638cbcea74f/packages/agents-core/src/index.ts) · [Runner 声明](https://github.com/openai/openai-agents-js/blob/8aeac0eb255dbdff9adcdc65a0eae638cbcea74f/packages/agents-core/src/run.ts#L599)
+样本选 `openai/openai-agents-js` 的提交 `8aeac0eb255dbdff9adcdc65a0eae638cbcea74f`。镜头从 `packages/agents-core` 公共入口 `src/index.ts` 沿着已核对的 `re-export` 进入 `src/run.ts`，落在 `Runner` 声明（第 627 行）。[公共入口](https://github.com/openai/openai-agents-js/blob/8aeac0eb255dbdff9adcdc65a0eae638cbcea74f/packages/agents-core/src/index.ts) · [Runner 声明](https://github.com/openai/openai-agents-js/blob/8aeac0eb255dbdff9adcdc65a0eae638cbcea74f/packages/agents-core/src/run.ts#L627)
 
 | 时间 | 画面与操作 | 屏幕字幕 |
 | --- | --- | --- |

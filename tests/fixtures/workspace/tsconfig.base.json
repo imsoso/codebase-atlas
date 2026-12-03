@@ -1,0 +1,5 @@
+{
+  "compilerOptions": {
+    "paths": { "@core/*": ["./packages/core/src/*"], "@missing/*": ["./packages/missing/src/*"] }
+  }
+}

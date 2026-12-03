@@ -1,0 +1,1 @@
+{ "name": "@atlas-demo/shared", "exports": "./src/index.ts" }
