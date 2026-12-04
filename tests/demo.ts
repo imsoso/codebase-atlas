@@ -141,7 +141,7 @@ async function terminal(page: Page) {
       if (progress < 1) requestAnimationFrame(type);
     }
     requestAnimationFrame(type);
-  }, 'npx codebase-atlas ' + demoRepository + ' --ref ' + demoRef);
+  }, 'node apps/cli/dist/cli.js ' + demoRepository + ' --ref ' + demoRef);
 }
 
 async function record(browser: Browser, env: NodeJS.ProcessEnv, artifacts: string, cache: string) {
@@ -185,7 +185,7 @@ async function record(browser: Browser, env: NodeJS.ProcessEnv, artifacts: strin
         boxShadow: '0 8px 30px #111921', zIndex: '9', font: 'bold 24px system-ui', textAlign: 'center' });
       card.textContent = '在本地打开你的仓库';
       const command = document.createElement('code');
-      command.textContent = 'npx codebase-atlas .';
+      command.textContent = 'node apps/cli/dist/cli.js .';
       Object.assign(command.style, { display: 'block', fontSize: '17px', marginTop: '8px', color: '#9be8ca' });
       card.append(command);
       document.body.append(card);

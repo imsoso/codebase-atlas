@@ -1,5 +1,5 @@
 {
-  "name": "codebase-atlas",
+  "name": "codebase-atlas-cli",
   "version": "0.1.0",
   "type": "module",
   "description": "Explore a TypeScript or JavaScript repository as an interactive map",

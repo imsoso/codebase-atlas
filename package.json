@@ -5,7 +5,7 @@
   "engines": { "node": ">=22.18.0" },
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
-    "build": "npm run build -w @atlas/viewer && npm run build -w codebase-atlas",
+    "build": "npm run build -w @atlas/viewer && npm run build -w apps/cli",
     "dev": "npm run build && node apps/cli/dist/cli.js tests/fixtures/workspace --no-open",
     "typecheck": "tsc -p tsconfig.json",
     "test:analyzer": "node --test tests/analyzer.test.ts tests/git.test.ts",

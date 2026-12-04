@@ -10,7 +10,8 @@ test('packaged npm bin serves assets and JSON outside its install directory', { 
   const staged = await temp(t, 'atlas npm install ');
   const artifacts = await outputDirectory();
   const packed = await exec('npm', ['pack', '--workspace', 'apps/cli', '--pack-destination', artifacts, '--json'], { cwd: root });
-  const [{ filename, files }] = JSON.parse(packed.stdout) as { filename: string; files: { path: string }[] }[];
+  const [{ name, filename, files }] = JSON.parse(packed.stdout) as { name: string; filename: string; files: { path: string }[] }[];
+  assert.equal(name, 'codebase-atlas-cli');
   for (const member of ['dist/cli.js', 'dist/worker.js', 'dist/viewer/index.html']) assert.ok(files.some(file => file.path === member));
   const tarball = join(artifacts, filename);
   await exec('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', staged, tarball], { cwd: staged });

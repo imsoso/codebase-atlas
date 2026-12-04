@@ -106,7 +106,7 @@ codebase-atlas/
 
 | 时间 | 画面与操作 | 屏幕字幕 |
 | --- | --- | --- |
-| 0–3 秒 | 终端输入 `npx codebase-atlas https://github.com/openai/openai-agents-js --ref 8aeac0eb255dbdff9adcdc65a0eae638cbcea74f`，浏览器切入地图页。录制前准备好 CLI 安装缓存和仓库源缓存 | 15 秒读懂一个 Agent SDK 的入口 |
+| 0–3 秒 | 终端输入 `node apps/cli/dist/cli.js https://github.com/openai/openai-agents-js --ref 8aeac0eb255dbdff9adcdc65a0eae638cbcea74f`，浏览器切入地图页。录制前构建 CLI 并预缓存仓库源 | 15 秒读懂一个 Agent SDK 的入口 |
 | 3–6 秒 | 显示真实索引进度及第一帧模块地图，停顿让 `agents-core` 和相邻模块可读 | 本地 AST 解析 · 无模型调用 |
 | 6–11 秒 | 点“播放导览”，相机从全貌滑向 `agents-core`，模块随接近自动展开为文件 | 先找到核心包 |
 | 11–16 秒 | `index.ts` 到 `run.ts` 的有向高亮线出现，其他边降亮度 | 顺着公开导出进入运行入口 |
@@ -118,14 +118,14 @@ codebase-atlas/
 
 ## 4. 里程碑与验收
 
-以下命令是实现后的验收入口。`npm run test:*` 面向开发环境，`npx codebase-atlas` 面向已经发布的 npm 包。v0.1 在本地通过打包安装验证同一个 bin。
+以下命令是实现后的验收入口。`npm run test:*` 面向开发环境，`npx codebase-atlas-cli` 面向已经发布的 npm 包。v0.1 在本地通过打包安装验证同一个 bin。
 
 | 阶段 | 交付 | 可执行验收 |
 | --- | --- | --- |
 | v0.1 A · 静态分析 | CLI 入口、解析器、版本化 JSON、可选 Git diff | `npm run test:analyzer` 以固定 fixture 断言相对路径、别名、workspace 重导出、类型边、可确认调用、未解析诊断和 1-based 行号。无 `node_modules` 的目标仓库仍能出图。`--base` 用例覆盖新增、删除和重命名 |
 | v0.1 B · 地图导航 | 稳定聚类和布局、三级缩放、源码侧栏 | `npm run test:map` 连续跑两次得到相同布局，覆盖循环依赖及三层对象的可见性。浏览器验收在三个层级截图，点符号后选中的声明行与 fixture 原文相符，缩放跨阈值时焦点稳定 |
 | v0.1 C · CLI 与导览 | 本地路径与 GitHub URL、浏览器自动打开、预设和自动巡航、录屏样片 | `npm run test:e2e` 验证本地输入、离线地图、公开 URL、固定提交及失败提示，并在命中图谱缓存时区分未请求基线与基线失败。验收确认 15 秒终帧选中目标且在画布符号层实际可见。导览可中断、重播，打包后可从项目外执行 npm bin，并录出 30 秒成片和 15 秒纯导览 |
-| v0.2 · 开源发布打磨 | PR URL 热区、可复现实测、英文首页、许可证、贡献文档、CI 和 npm 发布 | `npm run test:release` 在 macOS / Linux 验证从 tarball 安装启动。固定 PR fixture 验证 merge base、热区统计和无法获得提交时的反馈。发布后在干净环境执行 `npx codebase-atlas .`。GitHub 首页首屏包含 15 秒演示、安装命令、架构图、性能数据及仓库 Issue 入口 |
+| v0.2 · 开源发布打磨 | PR URL 热区、可复现实测、英文首页、许可证、贡献文档、CI 和 npm 发布 | `npm run test:release` 在 macOS / Linux 验证从 tarball 安装启动。固定 PR fixture 验证 merge base、热区统计和无法获得提交时的反馈。发布后在干净环境执行 `npx codebase-atlas-cli .`。GitHub 首页首屏包含 15 秒演示、安装命令、架构图、性能数据及仓库 Issue 入口 |
 
 **性能准入。** 固定样本提交和 Chrome 版本，建议先用 Apple Silicon、16 GB、1920×1080 视口作为录制基准。缓存仓库源后清除图谱缓存，重复 5 次，记录页面已连接到总览可见的中位数，目标 ≤3 秒。单独记录冷启动下载与解析分段耗时。对预热后的 15 秒导览再录三次，记录规模、可见元素数量和帧间隔 P95，目标 ≤25 ms。保留每次原始结果。未达目标时先降低非焦点边和标签密度，再决定是否优化解析或分片。以上数字均为预算。
 

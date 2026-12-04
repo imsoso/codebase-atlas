@@ -18,7 +18,7 @@
 
 ## 2. CLI 与输入行为
 
-命令形态为 `codebase-atlas <directory|github-url> [--ref <ref>] [--base <ref>] [--no-open] [--json]`。`--help` 列出支持范围。发布到 npm 后可运行 `npx codebase-atlas .`。
+命令形态为 `codebase-atlas <directory|github-url> [--ref <ref>] [--base <ref>] [--no-open] [--json]`。`--help` 列出支持范围。发布到 npm 后可运行 `npx codebase-atlas-cli .`。
 
 | 用法 | 行为 |
 | --- | --- |
