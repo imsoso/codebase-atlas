@@ -97,7 +97,7 @@ function Viewer() {
     if (!overview || viewport.width <= 1 || viewport.height <= 1) return;
     const fitted = initialCamera(overview.initialViewport, viewport);
     const previous = camera.current;
-    const next = previous && previous.zoom !== 1 ? { ...previous, viewport, base: fitted.base } : fitted;
+    const next = previous ? { ...previous, viewport, base: fitted.base } : fitted;
     draw(next);
   }, [overview, viewport, surface, draw]);
 
@@ -507,7 +507,7 @@ function Viewer() {
         {(!overview || noCode || canvasError) && <div className="center-message" role="status">
           <span className="center-mark" aria-hidden="true">⌗</span>
           <strong>{canvasError ? '地图画布无法启动' : status.error ? '索引失败' : noCode ? '当前扫描范围内没有支持的源码文件' : stages[status.stage] ?? '正在索引'}</strong>
-          <p>{canvasError ? navigator.userAgent + ' · ' + canvasError : status.error?.message ?? (noCode ? '支持 TypeScript、JavaScript、TSX 和 JSX。扫描范围：' + overview.repository.scope : '正在读取源码和依赖关系。')}</p>
+          <p>{canvasError ? navigator.userAgent + ' · ' + canvasError : status.error?.message ?? (noCode ? '支持 TypeScript、JavaScript、Swift、Objective-C、Kotlin 和 Java。扫描范围：' + overview.repository.scope : '正在读取源码和依赖关系。')}</p>
           {!overview && !status.error && <progress value={status.progress} max={1} />}
         </div>}
         {overview && !noCode && <div className="zoom-controls" aria-label="缩放控制">
@@ -532,13 +532,19 @@ function Viewer() {
         <div className="inspector-scroll">
           {edge && <Evidence edge={edge} paths={paths} onSource={showRange} />}
           {activeFile && <div className="file-panel">
-            <div className="inspection-heading"><span className="file-mark entry" />{short(activeFile.file.path)}</div>
+            <div className="inspection-heading"><span className="file-mark entry" />{short(activeFile.file.path)} <span className="subtle">{activeFile.file.language}</span></div>
             <div className="file-path" title={activeFile.file.path}>{activeFile.file.path}</div>
             {activeFile.change && <ChangeRows files={[activeFile.change]} />}
             {symbolList.length > 0 && <div className="symbols">
               <SectionTitle count={symbolList.length}>{activeFile.exports.length ? '导出符号' : '声明符号'}</SectionTitle>
               {symbolList.map(symbol => <button className={'symbol-row' + (selection.id === symbol.id ? ' selected' : '')} key={symbol.id} onClick={() => void focusSymbol(symbol)}>
                 <span className="symbol-mark" aria-hidden="true">ƒ</span><span>{symbol.qualifiedName}</span><small>L{symbol.declaration.startLine}</small>
+              </button>)}
+            </div>}
+            {!!activeFile.nativeImplementations?.length && <div className="symbols">
+              <SectionTitle count={activeFile.nativeImplementations.length}>原生实现</SectionTitle>
+              {activeFile.nativeImplementations.map(symbol => <button className="symbol-row" key={symbol.id} onClick={() => void focusSymbol(symbol)} title={symbol.path}>
+                <span className="edge-swatch nativeBridge" aria-hidden="true" /><span>{short(symbol.path)} · {symbol.name}</span><small>L{symbol.declaration.startLine}</small>
               </button>)}
             </div>}
             {activeFile.edges.length > 0 && <details className="file-edges"><summary>{activeFile.edges.length} 条文件关系</summary>

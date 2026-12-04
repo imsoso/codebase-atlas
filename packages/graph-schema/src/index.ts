@@ -1,6 +1,7 @@
 export const schemaVersion = 1;
 export const layoutVersion = 1;
-export const codeExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
+export const scriptExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
+export const codeExtension = /\.(?:[cm]?[jt]s|[jt]sx|swift|mm?|h|kt|kts|java)$/i;
 
 export type Repository = {
   name: string;
@@ -19,9 +20,10 @@ export type LineRange = { startLine: number; endLine: number };
 export type SourceRange = LineRange & { fileId: string; startColumn: number; endColumn: number };
 export type Diagnostic = { code: string; severity: 'info' | 'warning' | 'error'; message: string; fileId?: string; range?: SourceRange };
 export type Module = { id: string; path: string; name: string; fileCount: number };
-export type SourceFile = { id: string; moduleId: string; path: string; language: 'TypeScript' | 'JavaScript'; exportedSymbolIds: string[]; entry: boolean };
+export type NativeLanguage = 'Swift' | 'Objective-C' | 'Kotlin' | 'Java';
+export type SourceFile = { id: string; moduleId: string; path: string; language: 'TypeScript' | 'JavaScript' | NativeLanguage; exportedSymbolIds: string[]; entry: boolean };
 export type Symbol = { id: string; fileId: string; name: string; qualifiedName: string; kind: string; declaration: SourceRange };
-export type EdgeKind = 'import' | 'typeImport' | 'reexport' | 'staticCall';
+export type EdgeKind = 'import' | 'typeImport' | 'reexport' | 'staticCall' | 'nativeBridge';
 export type Edge = { id: string; kind: EdgeKind; fromId: string; toId: string; locations: SourceRange[] };
 export type AggregateEdge = Edge & { count: number };
 export type EvidenceFile = Pick<SourceFile, 'id' | 'path' | 'moduleId'>;
@@ -89,6 +91,7 @@ export type FileDetail = {
   file: FileNode;
   edges: Edge[];
   exports: Symbol[];
+  nativeImplementations?: (Symbol & { path: string })[];
   symbols: SymbolNode[];
   symbolBounds: Record<string, Bounds>;
   change?: FileChange;

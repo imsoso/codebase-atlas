@@ -133,6 +133,6 @@ codebase-atlas/
 
 | 决策 | 推荐 | 复核条件 |
 | --- | --- | --- |
-| TS/JS 专注 vs Tree-sitter 多语言起步 | v0.1 只做 `.ts`、`.tsx`、`.js`、`.jsx` 及它们的 ESM/CJS 扩展名，使用同一个 compiler adapter；v0.2 仍优先打磨 TS/JS | 有第二个确定的演示仓库、适合的语法树适配器和模块解析验收用例时，再排 Python 或 Rust |
+| TS/JS 专注 vs Tree-sitter 多语言起步 | v0.1 以 TypeScript Compiler API 覆盖 JS/TS。移动端扩展为 Swift、Objective-C、Kotlin 和 Java 增加 Tree-sitter 解析，并补充 React Native 桥接 | 有第二个确定的演示仓库、适合的语法树适配器和模块解析验收用例时，再排 Python 或 Rust |
 | 力导向 vs 目录分区 + 分层布局 | 选目录分区 + ELK Layered。目录关联可解释，固定坐标适合录屏，方向更容易阅读 | 如果实际样本大多数关系集中于少数巨型循环分量，先评估模块内局部布局，再决定是否引入力导向 |
 | DOM/SVG vs GPU 画布 | 选 PixiJS 画布 + React DOM 控件，Sigma.js 保留为图形需求较简单时的备选 | 先用同一图谱、同一 15 秒路线测帧间隔、标签清晰度、键盘可达性和实现复杂度，再锁定渲染依赖 |

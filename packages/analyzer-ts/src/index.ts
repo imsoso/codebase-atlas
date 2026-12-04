@@ -6,9 +6,11 @@ import type {
   AggregateEdge, AnalysisEvent, Diagnostic, Edge, EdgeKind, FullGraph,
   Module, OverviewGraph, Repository, SourceFile, SourceRange, Symbol,
 } from '../../graph-schema/src/index.ts';
+import { indexNative, nativeLanguage } from './native.ts';
+import { nativeMemberCall } from './react-native.ts';
 import { makeResolver, relativePath, virtualPath } from './resolver.ts';
 
-export const analyzerVersion = '2:' + ts.version;
+export const analyzerVersion = '3:' + ts.version;
 
 export function stableId(kind: string, ...parts: (string | number)[]) {
   return kind + '-' + createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);
@@ -155,7 +157,7 @@ export async function* analyze(input: AnalysisInput, options: AnalysisOptions = 
   const modules = new Map<string, Module>();
   const sources = new Map<string, ts.SourceFile>();
   const edges = new Map<string, Edge>();
-  for (const path of resolver.sources) {
+  for (const path of [...resolver.sources, ...Object.keys(input.texts).filter(nativeLanguage)].sort(pathOrder)) {
     const modulePath = resolver.modulePath(path);
     let owner = modules.get(modulePath);
     if (!owner) {
@@ -166,9 +168,10 @@ export async function* analyze(input: AnalysisInput, options: AnalysisOptions = 
     owner.fileCount++;
     const file: SourceFile = {
       id: stableId('file', path), moduleId: owner.id, path, entry: resolver.entries.has(path),
-      language: /\.[cm]?tsx?$/i.test(path) ? 'TypeScript' : 'JavaScript', exportedSymbolIds: [],
+      language: nativeLanguage(path) ?? (/\.[cm]?tsx?$/i.test(path) ? 'TypeScript' : 'JavaScript'), exportedSymbolIds: [],
     };
     files.set(path, file);
+    if (nativeLanguage(path)) continue;
     const source = ts.createSourceFile(virtualPath(path), input.texts[path], ts.ScriptTarget.Latest, true);
     sources.set(source.fileName, source);
     syntaxDiagnostics(source, file.id, diagnostics);
@@ -176,7 +179,9 @@ export async function* analyze(input: AnalysisInput, options: AnalysisOptions = 
   }
 
   for (const [path, file] of files) {
-    const source = sources.get(virtualPath(path))!;
+    const parsed = sources.get(virtualPath(path));
+    if (!parsed) continue;
+    const source = parsed;
     const shadowedScopes = new Set<ts.Node>();
     function inspectBindings(node: ts.Node) {
       if (hasRequireBinding(node)) {
@@ -194,9 +199,11 @@ export async function* analyze(input: AnalysisInput, options: AnalysisOptions = 
       const dep = dependency(node);
       if (dep && !(inShadow && ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require')) {
         const [target, kind] = dep;
-        const found = resolver.resolve(target.text, path);
+        const found = resolver.targets(target.text, path);
         const location = range(node, source, file.id);
-        if (found && files.has(found)) addEdge(edges, kind, file.id, files.get(found)!.id, location);
+        if (found.length) {
+          for (const destination of found) addEdge(edges, kind, file.id, files.get(destination)!.id, location);
+        }
         else {
           const code = resolver.unresolvedCode(target.text, path);
           diagnostics.push({ code, message: (code === 'EXTERNAL_DEPENDENCY' ? 'External dependency: ' : 'Unresolved import: ') + target.text,
@@ -207,6 +214,9 @@ export async function* analyze(input: AnalysisInput, options: AnalysisOptions = 
     }
     walk(source, false);
   }
+
+  const native = await indexNative(files.values(), input.texts, stableId, diagnostics);
+  for (const edge of native.imports) addEdge(edges, 'import', edge.from, edge.to, edge.location);
 
   const fileById = new Map([...files.values()].map(file => [file.id, file]));
   const dependencyEdges = [...edges.values()].sort((a, b) => pathOrder(a.id, b.id));
@@ -235,18 +245,21 @@ export async function* analyze(input: AnalysisInput, options: AnalysisOptions = 
   host.getSourceFile = file => sources.get(file);
   host.resolveModuleNameLiterals = (names, containingFile) => names.map(name => {
     const source = relativePath(containingFile);
-    const target = source && resolver.resolve(name.text, source);
+    const candidates = source ? resolver.targets(name.text, source) : [];
+    const target = candidates.length === 1 ? candidates[0] : undefined;
     return {
       resolvedModule: target ? { resolvedFileName: virtualPath(target), extension: extension(target), isExternalLibraryImport: false } : undefined,
     };
   });
   const checker = ts.createProgram([...sources.keys()], resolver.defaults, host).getTypeChecker();
-  const symbols: Symbol[] = [];
+  const symbols: Symbol[] = [...native.symbols];
   const byNode = new Map<ts.Node, Symbol>();
   const groups = new Map<ts.Symbol, { node: ts.Declaration; view: Symbol }>();
   const ordinals = new Map<string, number>();
   for (const [path, file] of files) {
-    const source = sources.get(virtualPath(path))!;
+    const parsed = sources.get(virtualPath(path));
+    if (!parsed) continue;
+    const source = parsed;
     function visit(node: ts.Node, qualifier: string) {
       const name = declarationName(node);
       let nested = qualifier;
@@ -331,15 +344,24 @@ export async function* analyze(input: AnalysisInput, options: AnalysisOptions = 
   }
 
   for (const [path, file] of files) {
-    const source = sources.get(virtualPath(path))!;
+    const parsed = sources.get(virtualPath(path));
+    if (!parsed) continue;
+    const source = parsed;
     const binding = checker.getSymbolAtLocation(source);
     if (binding) file.exportedSymbolIds = [...new Set(checker.getExportsOfModule(binding).flatMap(item => exportView(item)?.id ?? []))].sort(pathOrder);
+    const originPlatform = /\.(ios|android)\.[^.]+$/.exec(path)?.[1];
     function calls(node: ts.Node, caller?: Symbol) {
       const owner = ts.isFunctionLike(node) ? viewOf(node) ?? caller : caller;
       if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && !dependency(node)) {
         const target = resolveCall(node);
         const location = range(node, source, file.id);
-        if (target) addEdge(edges, 'staticCall', owner?.id ?? file.id, target.id, location);
+        const bridge = ts.isCallExpression(node) && native.bridge.size ? nativeMemberCall(node, checker) : undefined;
+        const implementations = bridge ? native.bridge.get(bridge) : undefined;
+        const confirmed = implementations?.filter(item => (!originPlatform || item.platform === originPlatform)
+          && implementations.filter(other => other.platform === item.platform).length === 1);
+        if (confirmed?.length) {
+          for (const item of confirmed) addEdge(edges, 'nativeBridge', owner?.id ?? file.id, item.symbol.id, location);
+        } else if (target) addEdge(edges, 'staticCall', owner?.id ?? file.id, target.id, location);
         else diagnostics.push({ code: 'UNRESOLVED_CALL', severity: 'info', message: 'Call has no confirmed repository implementation', fileId: file.id, range: location });
       }
       ts.forEachChild(node, child => calls(child, owner));

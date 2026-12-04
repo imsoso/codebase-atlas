@@ -1,6 +1,6 @@
 # Codebase Atlas
 
-把 TypeScript / JavaScript 仓库变成可缩放的架构地图。浏览模块、文件和符号，在源码侧栏打开真实声明或依赖语句。指定两个 Git 版本可以查看变更热区，也可以播放 15 秒导览了解入口。
+把 TypeScript、JavaScript、Swift、Objective-C、Kotlin 和 Java 仓库变成可缩放的架构地图。浏览模块、文件和符号，在源码侧栏打开真实声明或依赖语句。指定两个 Git 版本可以查看变更热区，也可以播放 15 秒导览了解入口。
 
 ## 本地运行
 
@@ -20,6 +20,14 @@ node apps/cli/dist/cli.js https://github.com/openai/openai-agents-js --ref 8aeac
 ```
 
 `--no-open` 只打印本机地址。`--json` 将完整图谱写到标准输出。运行 `--help` 查看参数。
+
+## 移动端代码
+
+在 React Native 仓库根目录运行 CLI，地图会索引 JS/TS、iOS 和 Android 源码。打开 JS/TS 文件后，可通过侧栏的「原生实现」跳到已匹配的原生方法。
+
+- 相对导入会按 Metro 的默认扩展名顺序查找 iOS、Android、`.native` 和通用实现，平台文件保留各自依赖。
+- `NativeModules` 和 `TurboModuleRegistry` 的字面模块名可匹配已识别的原生注册和方法。支持 JVM 的 `@ReactMethod`、Objective-C 导出宏和 Swift 的 `RCT_EXTERN_METHOD` 桥接。
+- 原生分析提供语法声明、仓库内可解析导入及源码定位。构建依赖、Metro 自定义 resolver、动态桥接注册和仅在编译时生成的 Codegen 绑定需要单独解析。
 
 ## 验收
 

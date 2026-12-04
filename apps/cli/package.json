@@ -2,7 +2,7 @@
   "name": "codebase-atlas-cli",
   "version": "0.1.0",
   "type": "module",
-  "description": "Explore a TypeScript or JavaScript repository as an interactive map",
+  "description": "Explore JavaScript, TypeScript, React Native, iOS and Android code as an interactive map",
   "engines": { "node": ">=22" },
   "bin": { "codebase-atlas": "dist/cli.js" },
   "files": ["dist"],
@@ -12,7 +12,9 @@
   "dependencies": {
     "elkjs": "0.12.2",
     "ignore": "^7.0.5",
-    "typescript": "6.0.3"
+    "tree-sitter-wasms": "0.1.13",
+    "typescript": "6.0.3",
+    "web-tree-sitter": "0.25.10"
   },
   "devDependencies": { "esbuild": "0.28.2" }
 }

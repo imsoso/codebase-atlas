@@ -86,3 +86,42 @@ test('ordinary directories respect nested ignores and recover from malformed sou
   assert.equal((await graphs(empty)).full.files.length, 0);
   assert.equal((await prepareInput(empty)).repository.mode, 'workspace');
 });
+
+test('indexes native mobile sources and traces explicit React Native calls across platforms', async t => {
+  const directory = await fixture(t, 'mobile');
+  const { overview, full } = await graphs(directory);
+  const files = new Map(full.files.map(file => [file.path, file]));
+  const byId = new Map(full.files.map(file => [file.id, file]));
+  const symbols = new Map(full.symbols.map(symbol => [symbol.id, symbol]));
+  const deps = (from: string) => full.edges
+    .filter(edge => edge.fromId === files.get(from)?.id && edge.kind === 'import')
+    .map(edge => byId.get(edge.toId)?.path).sort();
+  assert.deepEqual(deps('src/index.ts'), ['src/Label.ios.ts', 'src/Label.native.ts', 'src/NativeJava.ts', 'src/Platform.android.ts', 'src/Platform.ios.ts']);
+  assert.deepEqual(deps('src/Platform.ios.ts'), ['src/Label.ios.ts']);
+  assert.deepEqual(deps('src/Platform.android.ts'), ['src/Label.native.ts']);
+  assert.deepEqual(deps('ios/Device.swift'), ['ios/Sources/Shared/Label.swift']);
+  assert.deepEqual(deps('ios/DeviceBridge.m'), ['ios/Camera.h']);
+  assert.deepEqual(deps('android/DeviceModule.kt'), ['android/Value.java']);
+  assert.deepEqual(deps('android/JavaDevice.java'), ['android/Value.java']);
+  assert.equal(files.get('ios/Device.swift')?.language, 'Swift');
+  assert.equal(files.get('ios/Camera.m')?.language, 'Objective-C');
+  assert.equal(files.get('android/DeviceModule.kt')?.language, 'Kotlin');
+  assert.equal(files.get('android/JavaDevice.java')?.language, 'Java');
+  const calls = full.edges.filter(edge => edge.kind === 'nativeBridge').map(edge => {
+    const target = symbols.get(edge.toId)!;
+    return [symbols.get(edge.fromId)?.name, byId.get(target.fileId)?.path, target.name, edge.locations[0].startLine];
+  });
+  assert.deepEqual(calls.sort(), [
+    ['boot', 'android/DeviceModule.kt', 'ping', 9],
+    ['boot', 'android/JavaDevice.java', 'ping', 10],
+    ['boot', 'ios/Camera.m', 'capture', 11],
+    ['boot', 'ios/Device.swift', 'ping', 9],
+  ]);
+  assert.equal(full.symbols.find(symbol => symbol.qualifiedName === 'DeviceModule.ping')?.declaration.startLine, 7);
+  assert.ok(full.symbols.some(symbol => symbol.qualifiedName === 'Label.name'));
+  assert.ok(!full.symbols.some(symbol => symbol.name === 'pretend'));
+  const evidence = new Set(overview.evidenceFiles.map(file => file.id));
+  for (const edge of overview.aggregateEdges) {
+    for (const location of edge.locations) assert.ok(evidence.has(location.fileId));
+  }
+});

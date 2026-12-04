@@ -154,3 +154,34 @@ test('browser distinguishes scope-only zero changes using the overview response'
   assert.equal(await page.locator('dd[title="' + base + '"]').innerText(), base.slice(0, 12));
   assert.equal(await page.locator('dd[title="' + head + '"]').innerText(), head.slice(0, 12));
 });
+
+test('React Native bridge navigation opens the Swift and Kotlin implementations', { timeout: 35000 }, async t => {
+  const directory = await fixture(t, 'mobile');
+  const viewer = await startCli(directory, [], { ...process.env, CODEBASE_ATLAS_CACHE: await temp(t) });
+  t.after(viewer.stop);
+  const browser = await launchChrome();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(viewer.origin);
+  await canvasReady(page, 'modules');
+  await page.locator('.dependency[title="原生桥接 · src → ios"]').waitFor();
+  const openEntry = async () => {
+    await page.locator('.nav-row[title="src"]').click();
+    await page.locator('.nav-row[title="src/index.ts"]').click();
+    await page.getByRole('heading', { name: /原生实现/ }).waitFor();
+  };
+  await openEntry();
+  await page.getByRole('button', { name: /Device\.swift · ping/ }).click();
+  await canvasReady(page, 'symbols');
+  await page.locator('.code-line.active[data-line="7"] code').filter({ hasText: '@objc' }).waitFor();
+  assert.match(await page.locator('.code-line[data-line="8"] code').innerText(), /func ping/);
+  assert.equal(await page.locator('.source-path').innerText(), 'ios/Device.swift');
+  await page.screenshot({ path: join(await outputDirectory(), 'react-native-to-swift.png') });
+
+  await openEntry();
+  await page.getByRole('button', { name: /DeviceModule\.kt · ping/ }).click();
+  await canvasReady(page, 'symbols');
+  await page.locator('.source-path').filter({ hasText: /^android\/DeviceModule\.kt$/ }).waitFor();
+  await page.locator('.code-line.active code').filter({ hasText: '@ReactMethod' }).waitFor();
+  await page.screenshot({ path: join(await outputDirectory(), 'react-native-to-kotlin.png') });
+});

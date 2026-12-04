@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { Comparison, Edge, FileChange, SourceRange, SourceWindow } from '../../../packages/graph-schema/src/index.ts';
 
-export const edgeNames = { import: '导入', typeImport: '类型导入', reexport: '重导出', staticCall: '静态调用' };
+export const edgeNames = { import: '导入', typeImport: '类型导入', reexport: '重导出', staticCall: '静态调用', nativeBridge: '原生桥接' };
 
 export function CompareStatus({ comparison, head }: { comparison: Comparison; head?: string }) {
   const revisions = comparison.status !== 'not-requested' && Boolean(head);

@@ -12,7 +12,7 @@ function components(ids: string[], graph: GraphSnapshot) {
   const outgoing = new Map(ids.map(id => [id, new Set<string>()]));
   const incoming = new Map(ids.map(id => [id, new Set<string>()]));
   for (const edge of graph.aggregateEdges) {
-    if (edge.kind === 'staticCall') continue;
+    if (edge.kind === 'staticCall' || edge.kind === 'nativeBridge') continue;
     outgoing.get(edge.fromId)?.add(edge.toId);
     incoming.get(edge.toId)?.add(edge.fromId);
   }
@@ -85,7 +85,7 @@ export async function buildLayout(graph: GraphSnapshot, options: LayoutOptions =
   const pairs = new Map<string, { id: string; sources: string[]; targets: string[] }>();
   for (const edge of graph.aggregateEdges) {
     // Late static-call discovery must not move the first overview's modules.
-    if (edge.kind === 'staticCall') continue;
+    if (edge.kind === 'staticCall' || edge.kind === 'nativeBridge') continue;
     const source = owner.get(edge.fromId);
     const target = owner.get(edge.toId);
     if (!source || !target || source === target) continue;

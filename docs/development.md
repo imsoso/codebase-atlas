@@ -73,6 +73,12 @@ CLI 为每次运行生成 `comparison`。总览发布前确定比较结果，总
 
 Git 比较以两个已解析提交树为输入。热度使用新增与删除行之和，当前侧变更区间与符号声明相交时才给符号标记。二进制变更只记录文件状态。纯删除通过重命名映射归入现存文件统计，或留在删除摘要。PR URL 和 merge base 对照属于 [v0.2 规划](./mvp-plan.md#4-里程碑与验收)。
 
+### 移动端分析
+
+Swift（`.swift`）、Objective-C（`.m`、`.mm`、`.h`）、Kotlin（`.kt`、`.kts`）和 Java（`.java`）使用 Tree-sitter 的 WASM 语法解析。在已选择的输入范围内，连接 SwiftPM 标准 `Sources/<Target>` 导入、JVM 类型和包导入、本地 Objective-C 头文件。源码和布局沿用同一套文件与符号 ID。
+
+识别 React Native 依赖声明后，JS/TS 相对导入按 Metro 默认规则记录 iOS 和 Android 的实际候选。JS 对原生方法的可确认调用产生 `nativeBridge` 边，调用点和原生声明分别保留源码位置。完整快照发布后，总览补充跨模块桥接边，文件分片提供可直接聚焦的原生实现。解析过程只读取源码和配置数据，不执行项目的构建脚本或 Metro 配置。
+
 ## 4. 本机 HTTP 服务
 
 服务绑定 `127.0.0.1` 随机端口，CLI 使用实际绑定的端口发布 `http://127.0.0.1:<port>`。所有路由（含静态资源、状态与源码）在查索引或读文件前校验请求边界。`Host` 必须是唯一的 `127.0.0.1:<port>`。如带 `Origin`，值必须与发布的同源 URL 完全一致。校验失败返回 `403`，不返回索引或文件内容。实际端口取自监听套接字，忽略转发头，不发送跨域许可响应头。快照 ID 仅用于查找索引。此约束由打包后的 CLI 服务实现。开发预览访问源码时也经过这一边界。[Vite 关于 Host 校验与 DNS 重绑定的说明](https://vite.dev/config/server-options.html#server-allowedhosts)
@@ -84,7 +90,7 @@ Git 比较以两个已解析提交树为输入。热度使用新增与删除行�
 | `/api/v1/status` | `state` 为 `loading`、`overview-ready`、`ready` 或 `error`。返回当前阶段与进度，以及可用时的 `snapshotId`、诊断计数和错误摘要 |
 | `/api/v1/snapshots/{snapshotId}/overview` | 仓库元数据、模块边界、模块聚合边、`evidenceFiles`、初始视口、本次运行的 `comparison`（`ready` 时含 `changedFileCount`）和布局版本 |
 | `/api/v1/snapshots/{snapshotId}/modules/{moduleId}` | 文件位置、模块内依赖、入口文件及可请求的符号分片 |
-| `/api/v1/snapshots/{snapshotId}/files/{fileId}` | 文件元数据、进出边、导出符号、按本文件声明的 `symbolId` 索引的 `symbolBounds`、同文件与跨文件静态调用引用、可选热区。重导出符号的坐标从声明文件分片获取。跨分片边由前端按边 ID 合并 |
+| `/api/v1/snapshots/{snapshotId}/files/{fileId}` | 文件元数据、进出边、导出符号、按本文件声明的 `symbolId` 索引的 `symbolBounds`、同文件与跨文件静态调用引用、可定位的原生实现、可选热区。重导出符号的坐标从声明文件分片获取。跨分片边由前端按边 ID 合并 |
 | `/api/v1/snapshots/{snapshotId}/source/{fileId}?line=627` | 以目标行居中的源码窗口。总览阶段已索引的证据文件可直接读取。返回实际开始行、结束行、目标行、源码文本和可计算时的固定 GitHub 链接。单次返回最多 120 行并设置响应字节上限 |
 | `/api/v1/snapshots/{snapshotId}/tour` | 校验后的预设或生成的计划，包含 15 秒关键帧以及预取对象。找不到有源码位置的起终点时返回导览不可用的原因 |
 

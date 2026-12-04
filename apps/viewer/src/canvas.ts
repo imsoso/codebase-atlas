@@ -5,7 +5,7 @@ import { focusedSymbolLabel, toScreen } from '../../../packages/map-view/src/ind
 import type { Camera, SceneNode, VisibleScene } from '../../../packages/map-view/src/index.ts';
 import type { EdgeKind } from '../../../packages/graph-schema/src/index.ts';
 
-const edgeColors: Record<EdgeKind, number> = { import: 0x7dabc5, typeImport: 0xabb2ca, reexport: 0x7be4c0, staticCall: 0xebba7e };
+const edgeColors: Record<EdgeKind, number> = { import: 0x7dabc5, typeImport: 0xabb2ca, reexport: 0x7be4c0, staticCall: 0xebba7e, nativeBridge: 0xc99df2 };
 const ink = 0xe6edf4;
 const mint = 0x90ebc9;
 const amber = 0xffbc71;
@@ -64,7 +64,7 @@ export async function createCanvas(element: HTMLDivElement) {
       const ux = dx / length, uy = dy / length;
       const color = link.selected ? mint : edgeColors[link.edge.kind];
       const alpha = link.selected ? 1 : link.dimmed ? .19 : link.edge.kind === 'typeImport' ? .36 : .54;
-      const dashed = link.edge.kind === 'typeImport' || link.edge.kind === 'staticCall';
+      const dashed = link.edge.kind === 'typeImport' || link.edge.kind === 'staticCall' || link.edge.kind === 'nativeBridge';
       if (dashed && length < 4000) {
         for (let i = 0; i < length; i += 13) {
           const end = Math.min(i + 6, length);

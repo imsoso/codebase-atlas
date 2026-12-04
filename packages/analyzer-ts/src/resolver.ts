@@ -1,6 +1,6 @@
 import path from 'node:path';
 import ts from 'typescript';
-import { codeExtension, pathOrder } from '../../graph-schema/src/index.ts';
+import { scriptExtension, pathOrder } from '../../graph-schema/src/index.ts';
 import type { Diagnostic } from '../../graph-schema/src/index.ts';
 
 const { posix } = path;
@@ -15,6 +15,9 @@ type Manifest = {
   main?: string;
   types?: string;
   exports?: unknown;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
   workspaces?: string[] | { packages?: string[] };
 };
 
@@ -57,7 +60,7 @@ function pnpmPatterns(text: string) {
 
 export function makeResolver(texts: Record<string, string>, diagnostics: Diagnostic[], scope: string) {
   const files = Object.keys(texts).sort(pathOrder);
-  const sources = files.filter(file => codeExtension.test(file));
+  const sources = files.filter(file => scriptExtension.test(file));
   const vfiles = new Map(files.map(file => [virtualPath(file), texts[file]]));
   const vdirs = new Set([virtualRoot]);
   for (const file of vfiles.keys()) {
@@ -155,10 +158,36 @@ export function makeResolver(texts: Record<string, string>, diagnostics: Diagnos
     optionsByFile.set(file, options);
   }
 
+  const reactNativeRoots = [...manifests].filter(([, manifest]) =>
+    [manifest.dependencies, manifest.devDependencies, manifest.peerDependencies].some(record => record && Object.hasOwn(record, 'react-native')),
+  ).map(([root]) => root);
+  function isReactNative(file: string) {
+    return reactNativeRoots.some(root => directoryContains(root, file));
+  }
+
+  function platformPaths(specifier: string, from: string) {
+    if (!isReactNative(from) || !/^\.\.?\//.test(specifier)) return [];
+    const base = posix.join(posix.dirname(from), specifier);
+    if (!directoryContains(scope, base) || base.startsWith('../')) return [];
+    if (Object.hasOwn(texts, base) && scriptExtension.test(base) || posix.extname(base)) return [];
+    const ownPlatform = /\.(ios|android)\.[^.]+$/.exec(from)?.[1];
+    const platforms = ownPlatform ? [ownPlatform] : ['ios', 'android'];
+    const metroExtensions = ['.js', '.jsx', '.json', '.ts', '.tsx'];
+    return [...new Set(platforms.flatMap(platform => {
+      for (const stem of [base, posix.join(base, 'index')]) {
+        for (const ext of metroExtensions) {
+          const found = [stem + '.' + platform + ext, stem + '.native' + ext, stem + ext].find(file => Object.hasOwn(texts, file));
+          if (found) return [found];
+        }
+      }
+      return [];
+    }))];
+  }
+
   const resolutionCaches = new Map<ts.CompilerOptions, ts.ModuleResolutionCache>();
   function candidate(path: string) {
     if (!directoryContains(scope, path) || path.startsWith('../') || path.startsWith('/')) return undefined;
-    const exact = (name: string) => codeExtension.test(name) && Object.hasOwn(texts, name);
+    const exact = (name: string) => scriptExtension.test(name) && Object.hasOwn(texts, name);
     if (exact(path)) return path;
     const stem = path.replace(/\.(?:[cm]?[jt]s|[jt]sx)$/i, '');
     const mapped = /\.mjs$/i.test(path) ? ['.mts', '.d.mts'] : /\.cjs$/i.test(path) ? ['.cts', '.d.cts'] : extensions;
@@ -199,7 +228,7 @@ export function makeResolver(texts: Record<string, string>, diagnostics: Diagnos
     }
     const resolved = ts.resolveModuleName(specifier, virtualPath(from), options, system, cache).resolvedModule;
     let found = resolved && relativePath(resolved.resolvedFileName);
-    if (found && !codeExtension.test(found)) found = undefined;
+    if (found && !scriptExtension.test(found)) found = undefined;
     if (!found && /^\.\.?\//.test(specifier)) found = candidate(posix.join(posix.dirname(from), specifier));
     if (!found) {
       const parts = specifier.split('/');
@@ -222,7 +251,11 @@ export function makeResolver(texts: Record<string, string>, diagnostics: Diagnos
 
   const modulePath = (file: string) => {
     const owned = packageDirs.find(dir => directoryContains(dir, file));
-    if (owned) return owned;
+    if (owned) {
+      const platformDirectory = posix.relative(owned, file).split('/')[0];
+      if (isReactNative(file) && ['ios', 'android'].includes(platformDirectory)) return posix.join(owned, platformDirectory);
+      return owned;
+    }
     const segments = posix.relative(scope, file).split('/');
     return segments.length > 1 ? posix.join(scope, segments[0]) : scope;
   };
@@ -231,5 +264,10 @@ export function makeResolver(texts: Record<string, string>, diagnostics: Diagnos
     if (/^(?:index|main)\.[^.]+$/.test(posix.basename(file)) && posix.dirname(file) === modulePath(file)) entries.add(file);
   }
 
-  return { defaults, system, resolve, unresolvedCode, modulePath, manifests, entries, sources };
+  function targets(specifier: string, from: string) {
+    const platform = platformPaths(specifier, from);
+    return platform.length ? platform.filter(path => scriptExtension.test(path)) : [resolve(specifier, from)].filter((path): path is string => Boolean(path));
+  }
+
+  return { defaults, system, targets, isReactNative, unresolvedCode, modulePath, manifests, entries, sources };
 }

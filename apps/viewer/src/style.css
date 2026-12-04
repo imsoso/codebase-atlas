@@ -135,6 +135,7 @@ kbd { color: #a8bac7; padding: 2px 4px; background: #1e2b36; border: 1px solid #
 .edge-swatch.reexport { border-top-color: #7be4c0; }
 .edge-swatch.typeImport { border-top: 2px dashed #abb2ca; }
 .edge-swatch.staticCall { border-top: 2px dashed #ebba7e; }
+.edge-swatch.nativeBridge { border-top: 2px dashed #c99df2; }
 .heat-dot { width: 6px; height: 6px; background: #ffbc71; border-radius: 50%; }
 .center-message {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(90%, 385px);

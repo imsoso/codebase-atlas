@@ -29,7 +29,7 @@ export function useAtlas() {
       try {
         const next = await atlas.status();
         if (ended) return;
-        if (next.snapshotId && next.snapshotId !== snapshot.current) {
+        if (next.snapshotId && (next.snapshotId !== snapshot.current || next.state === 'ready' && currentStatus.current.state === 'overview-ready')) {
           const map = await atlas.overview(next.snapshotId);
           if (ended) return;
           snapshot.current = next.snapshotId;

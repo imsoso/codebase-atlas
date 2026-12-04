@@ -24,6 +24,11 @@ test('packaged npm bin serves assets and JSON outside its install directory', { 
   const graph = JSON.parse(stdout) as FullGraph;
   assert.equal(graph.files.length, 2);
   assert.ok(graph.symbols.some(symbol => symbol.name === 'Runner'));
+  const mobileInput = await fixture(t, 'mobile');
+  const mobileResult = await exec(bin, [mobileInput, '--json'], { cwd: input, env });
+  const mobileGraph = JSON.parse(mobileResult.stdout) as FullGraph;
+  assert.ok(mobileGraph.edges.some(edge => edge.kind === 'nativeBridge'));
+  assert.ok(mobileGraph.files.some(file => file.language === 'Swift'));
   const viewer = await startCli(input, [], env, bin, input, true);
   t.after(viewer.stop);
   const index = await fetch(viewer.origin);

@@ -1,0 +1,5 @@
+{
+  "name": "atlas-mobile-fixture",
+  "private": true,
+  "dependencies": { "react-native": "0.85.0" }
+}

@@ -16,7 +16,7 @@ import type { WorkerMessage } from './worker.ts';
 
 const help = `Usage: codebase-atlas <directory|github-url> [--ref <ref>] [--base <ref>] [--no-open] [--json]
 
-Explore TypeScript and JavaScript (.ts, .tsx, .js, .jsx, .mts, .cts, .mjs, .cjs).
+Explore TypeScript, JavaScript, React Native, Swift, Objective-C, Kotlin and Java.
 A local directory defaults to its working files. Specify --ref to read a Git commit.
 Public GitHub URLs default to HEAD. Remote refs accept full SHAs, refs/heads/* and refs/tags/*.
 --base compares directly against another Git ref and requires --ref.

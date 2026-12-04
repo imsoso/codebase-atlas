@@ -155,7 +155,7 @@ export async function createAtlasServer(staticRoot: string) {
         const edges = index.moduleEdges.get(id) ?? [];
         const symbolFiles: Record<string, string> = {};
         for (const edge of edges) {
-          if (edge.kind !== 'staticCall') continue;
+          if (edge.kind !== 'staticCall' && edge.kind !== 'nativeBridge') continue;
           for (const endpoint of [edge.fromId, edge.toId]) {
             const fileId = index.symbols.get(endpoint)?.fileId;
             if (fileId) symbolFiles[endpoint] = fileId;
@@ -173,7 +173,16 @@ export async function createAtlasServer(staticRoot: string) {
         ...symbol, bounds: layout!.symbolBounds[symbol.id],
         heat: change?.symbolIds.includes(symbol.id) ? change.added + change.deleted : undefined,
       }));
-      const shard: FileDetail = { file: current, edges: index.fileEdges.get(id) ?? [], symbols, change,
+      const edges = index.fileEdges.get(id) ?? [];
+      const nativeTargets = new Set(edges.filter(edge => edge.kind === 'nativeBridge'
+        && (index!.symbols.get(edge.fromId)?.fileId ?? edge.fromId) === id).map(edge => edge.toId));
+      const nativeImplementations = [...nativeTargets].flatMap(target => {
+        const symbol = index!.symbols.get(target);
+        const file = symbol && index!.files.get(symbol.fileId);
+        return symbol && file ? [{ ...symbol, path: file.path }] : [];
+      });
+      const shard: FileDetail = { file: current, edges, symbols, change,
+        ...(nativeImplementations.length && { nativeImplementations }),
         exports: current.exportedSymbolIds.map(id => index!.symbols.get(id)!).filter(Boolean),
         symbolBounds: Object.fromEntries(symbols.map(symbol => [symbol.id, symbol.bounds])) };
       send(res, 200, shard);
@@ -231,6 +240,14 @@ export async function createAtlasServer(staticRoot: string) {
       tour = planTour(graph, map, preset);
       full = graph;
       layout = map;
+      const bridges = graph.aggregateEdges.filter(edge => edge.kind === 'nativeBridge');
+      if (overview && bridges.length) {
+        for (const { fileId } of bridges.flatMap(edge => edge.locations)) {
+          const file = index.files.get(fileId);
+          if (file) evidence.set(fileId, { id: fileId, moduleId: file.moduleId, path: file.path });
+        }
+        overview = { ...overview, edges: [...overview.edges, ...bridges], evidenceFiles: [...evidence.values()] };
+      }
       diagnostics = graph.diagnostics;
       state = 'ready';
       stage = 'ready';
