@@ -4,7 +4,6 @@
 
 **Turn TypeScript, JavaScript, React Native, Swift, Objective-C, Kotlin, and Java repositories into an interactive, zoomable architecture map.**
 
-[![CI](https://github.com/imsoso/codebase-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/imsoso/codebase-atlas/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-22.18%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![npm](https://img.shields.io/badge/npm-codebase--atlas--cli-CB3837?logo=npm&logoColor=white)](https://www.npmjs.com/package/codebase-atlas-cli)
