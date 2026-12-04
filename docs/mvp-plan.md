@@ -4,14 +4,14 @@
 
 产品参考 Show HN 的代码地图概念。首版交付本地 CLI 和浏览器里的只读地图，接受本地目录与公开 GitHub Repo URL。默认分析、地图、导览均可在没有模型 API 的环境运行。本地 LLM 或第三方 LLM 摘要仅作为后续可选增强。在线代码编辑、完整 IDE、云端托管、账号和付费墙均排除在 v0.1 范围外。[Show HN 讨论](https://news.ycombinator.com/item?id=50703816)
 
-本文记录 CLI、接口、演示分镜和发布验收目标。
+公开 npm 版本为 `codebase-atlas-cli@0.1.0`，可用 `npx codebase-atlas-cli .` 启动。移动端扩展位于本地分支 `feat/native-and-react-native-analysis`，实现提交为 `ba5177e`，已通过混合仓库 fixture、浏览器跳转和 tarball 安装验收，等待下一次发布。[npm 包](https://www.npmjs.com/package/codebase-atlas-cli/v/0.1.0) · [后续待办](#6-后续待办)
 
 ## 1. 技术选型与数据流
 
 | 层 | 推荐 | 取舍 |
 | --- | --- | --- |
 | 本地 CLI 与服务 | Node.js 22+、TypeScript、npm workspaces。CLI 启动 `127.0.0.1` 随机端口并打开系统浏览器，Vite 构建的页面随 npm 包分发 | 本地目录直接读，远端以 Git 浅拉取固定版本。浏览器打开后即能看到解析阶段。项目依赖、编译插件和脚本均无需执行 |
-| AST 与解析 | v0.1 用 TypeScript 6.x 的 JavaScript 版 Compiler API。用 AST 找导入和调用点，用受限编译宿主读取项目内 `tsconfig`、解析别名和 workspace 包，用 TypeChecker 提取导出、解析可确认的调用目标 | 在样本和 fixture 上验证后锁定补丁版本。后续升级时以 Program、TypeChecker 与模块解析的兼容性为准。Tree-sitter 可作为多语言适配器的解析层，模块解析和符号绑定由各语言适配器补齐。[Compiler API](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API) · [版本与 API 说明](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#typescript-and-embedded-languages) · [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) |
+| AST 与解析 | JS/TS 使用 TypeScript 6.x Compiler API，解析仓库内配置、别名、重导出和可确认的调用。Swift、Objective-C、Kotlin 和 Java 使用 Tree-sitter WASM，提取声明和可解析导入。RN 相对导入按平台解析，并匹配显式原生注册和调用 | 默认模式在没有项目依赖和构建产物的目录中可用。真实构建配置、生成代码和跨语言引用覆盖是后续精确索引的验收重点。[Compiler API](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API) · [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) · [移动端契约](./development.md#移动端分析) |
 | 布局 | 目录与 workspace 聚类 + `elkjs` 的 ELK Layered。布局在 Node 工作线程运行，按阶段发布 | 用层级和方向展示依赖，固定排序与初始坐标可复现。循环依赖用强连通分量处理，图谱保留原始关系。[ELK Layered](https://eclipse.dev/elk/reference/algorithms/org-eclipse-elk-layered.html) |
 | 地图与交互 | PixiJS v8 WebGL + React DOM。Pixi 画地域边界、依赖线、标签和高亮。React 提供搜索、图例、源码侧栏与可键盘操作的导览按钮 | 同一相机控制三个语义层，按视口剔除元素并限制标签密度。源码读取、数据索引和 React 组件更新独立于逐帧相机渲染。[PixiJS 性能指南](https://pixijs.com/8.x/guides/concepts/performance-tips) |
 
@@ -28,7 +28,7 @@ flowchart LR
   local["本地目录"] --> input
   remote["公开 GitHub Repo URL"] --> input
   subgraph node["本机 Node CLI 与工作线程"]
-    input["枚举文件或浅拉取固定版本"] --> parser["AST 与依赖解析"]
+    input["枚举文件或浅拉取固定版本"] --> parser["TS Compiler API、Tree-sitter 与 RN 桥接匹配"]
     input --> diff["可选 Git diff"]
     parser --> graph["GraphSnapshot"]
     diff --> graph
@@ -50,7 +50,7 @@ flowchart LR
 
 输入先确定提交或工作区快照，随后以 `loading → overview-ready → ready` 推进，失败给出可读错误。总览首包提供模块边界、聚合依赖和证据文件的最小索引，用户从总览即可打开聚合边的源码。完整文件图与符号明细按模块或文件请求。同一快照下后到的明细复用首帧世界坐标。图谱缓存以目标代码和分析配置标识，成功的差异另以目标和基线标识。每次运行独立计算比较状态，总览与 `--json` 读取同一份结果。[比较状态与缓存](./development.md#比较状态与缓存)
 
-GitHub 输入只接受公开的 `https://github.com/owner/repo` 仓库链接。扫描遵循忽略规则并跳过构建产物、依赖目录、子模块和符号链接，向用户报告跳过文件和未解析依赖的数量。本机服务在所有路由校验 CLI 发布的 Host，有 Origin 时校验同源。源码接口只接受已索引的快照和文件 ID，返回有界范围。固定提交可生成 GitHub `blob/<sha>/...#Lx` 链接，本地改动使用只读源码侧栏。文件变动后，旧快照的源码请求返回需要刷新，避免误跳行。[本机服务开发契约](./development.md#4-本机-http-服务)
+GitHub 输入只接受公开的 `https://github.com/owner/repo` 仓库链接。扫描遵循忽略规则并跳过构建产物、依赖目录、子模块和符号链接。当前界面显示诊断总数，跳过文件和未解析依赖的分类计数见待办。本机服务在所有路由校验 CLI 发布的 Host，有 Origin 时校验同源。源码接口只接受已索引的快照和文件 ID，返回有界范围。固定提交可生成 GitHub `blob/<sha>/...#Lx` 链接，本地改动使用只读源码侧栏。文件变动后，旧快照的源码请求返回需要刷新，避免误跳行。[本机服务开发契约](./development.md#4-本机-http-服务)
 
 ## 2. 核心模块与接口
 
@@ -65,7 +65,7 @@ GitHub 输入只接受公开的 `https://github.com/owner/repo` 仓库链接。�
 
 快照分 `overview` 和 `full` 两个阶段，各自引用的节点与边在该阶段可查；分片以同一 `snapshotId` 和对象 ID 合并。`GraphSnapshot` 的核心字段包括 `modules`、`files`、`symbols`、`edges`、`diagnostics` 与可选的 `changes`。边记录 `id`、`kind`、`fromId`、`toId`、`locations`，位置记录 `fileId`、`startLine`、`startColumn`、`endLine`、`endColumn`，范围结束位置不含在范围内。ID 按模块路径、文件路径和符号限定名生成，同名声明用稳定的声明序号区分，行号作为定位信息。布局、缓存和导览都校验快照版本。`index.ts` 到 `run.ts` 的重导出边可以回查具体导出语句，`Runner` 节点则定位到它自己的声明。
 
-**图谱与边语义。** 文件保存模块归属、相对路径和导出符号 ID。符号保存限定名、种类和声明范围。依赖方向统一为使用方 → 被使用方，区分 `import`、`reexport`、`typeImport` 和 `staticCall`，每条边保留至少一个语句位置。支持静态 ES 导入与重导出、字面量动态导入、字面量 `require()`。可由 TypeChecker 定位到仓库内唯一实现的调用才进入 `staticCall`；动态分派、外部包、缺失依赖和未解析别名保留分类诊断，地图图例写明“静态调用”。
+**图谱与边语义。** 文件保存模块归属、相对路径和导出符号 ID。符号保存限定名、种类和声明范围。依赖方向统一为使用方 → 被使用方，区分 `import`、`reexport`、`typeImport`、`staticCall` 和 `nativeBridge`，每条边保留至少一个语句位置。静态调用由 TypeChecker 定位到仓库内可确认的实现，RN 桥接由 JS 调用点连到匹配的原生声明。动态分派、外部包、缺失依赖和未解析别名保留分类诊断。[图谱契约](./development.md#3-图谱与静态分析契约)
 
 **模块分区与坐标。** 以 workspace 包为优先边界，普通仓库按一级目录归组，根目录文件单独成区。先聚合同类方向边并计数，将循环依赖的强连通分量折叠后做顶层布局，再在固定区域内布置区域文件。跨模块文件边保留，平时只在选中路径时显示。算法输入按稳定 ID 排序，地图保留目录语义且镜头换层时不重排。
 
@@ -74,8 +74,8 @@ GitHub 输入只接受公开的 `https://github.com/owner/repo` 仓库链接。�
 | 层 | 画面 | 交互 |
 | --- | --- | --- |
 | 总览 | 模块边界、名称、少量聚合依赖 | 点击模块，镜头移向模块中心 |
-| 文件 | 当前模块的入口、核心文件、所选依赖链。调用边使用独立线型 | 点文件可锁定上下游，也可继续钻入 |
-| 符号 | 聚焦文件的关键导出和静态调用，变更标记叠加在文件及命中变更行的符号上 | 点符号打开声明行并高亮。可打开同提交的 GitHub 固定链接 |
+| 文件 | 当前模块的入口、核心文件和已加载的依赖。静态调用和原生桥接有独立线型 | 点文件查看导出、关系证据和可定位的原生实现 |
+| 符号 | 聚焦文件的声明和已加载的调用，变更标记叠加在文件及命中变更行的符号上 | 点符号打开声明行并高亮。可打开同提交的 GitHub 固定链接 |
 
 Git 变更热区在 v0.1 由 `--base` 与 `--ref` 比较两个提交树，远端输入分别获取目标与基线。热度按新增行和删除行计算。当前文件的新增或修改行与符号声明范围相交时，符号才带变更标记。纯删除通过原文件或重命名映射计入文件级统计。可以使用已有的本地 PR 分支作为 `--ref`。省略 `--base` 显示“未选择比较基线”，已请求但获取失败时显示“变更数据不可用”。比较成功后，总览按扫描范围内的 `changedFileCount` 判断是否显示“无变更”。v0.2 再接 PR URL 与基于 merge base 的 PR 对照。[比较状态开发契约](./development.md#比较状态与缓存)
 
@@ -125,7 +125,8 @@ codebase-atlas/
 | v0.1 A · 静态分析 | CLI 入口、解析器、版本化 JSON、可选 Git diff | `npm run test:analyzer` 以固定 fixture 断言相对路径、别名、workspace 重导出、类型边、可确认调用、未解析诊断和 1-based 行号。无 `node_modules` 的目标仓库仍能出图。`--base` 用例覆盖新增、删除和重命名 |
 | v0.1 B · 地图导航 | 稳定聚类和布局、三级缩放、源码侧栏 | `npm run test:map` 连续跑两次得到相同布局，覆盖循环依赖及三层对象的可见性。浏览器验收在三个层级截图，点符号后选中的声明行与 fixture 原文相符，缩放跨阈值时焦点稳定 |
 | v0.1 C · CLI 与导览 | 本地路径与 GitHub URL、浏览器自动打开、预设和自动巡航、录屏样片 | `npm run test:e2e` 验证本地输入、离线地图、公开 URL、固定提交及失败提示，并在命中图谱缓存时区分未请求基线与基线失败。验收确认 15 秒终帧选中目标且在画布符号层实际可见。导览可中断、重播，打包后可从项目外执行 npm bin，并录出 30 秒成片和 15 秒纯导览 |
-| v0.2 · 开源发布打磨 | PR URL 热区、可复现实测、英文首页、许可证、贡献文档、CI 和 npm 发布 | `npm run test:release` 在 macOS / Linux 验证从 tarball 安装启动。固定 PR fixture 验证 merge base、热区统计和无法获得提交时的反馈。发布后在干净环境执行 `npx codebase-atlas-cli .`。GitHub 首页首屏包含 15 秒演示、安装命令、架构图、性能数据及仓库 Issue 入口 |
+| 移动端扩展 · 已本地验收 | 原生声明、RN 平台依赖和显式跨语言桥接 | `tests/fixtures/mobile` 覆盖 iOS、Android 和 JS/TS 输入。浏览器从 JS/TS 文件跳到 Swift 和 Kotlin 声明，独立安装的 tarball 能解析原生桥接 |
+| 下一阶段 · 关系导航与发布 | 全仓符号搜索、上下游关系视图、移动端语义基准、PR 影响分析和开源发布准备 | 按[后续待办](#6-后续待办)验收。新版本发布后，在干净环境用明确版本的 `npx codebase-atlas-cli` 验证安装 |
 
 **性能准入。** 固定样本提交和 Chrome 版本，建议先用 Apple Silicon、16 GB、1920×1080 视口作为录制基准。缓存仓库源后清除图谱缓存，重复 5 次，记录页面已连接到总览可见的中位数，目标 ≤3 秒。单独记录冷启动下载与解析分段耗时。对预热后的 15 秒导览再录三次，记录规模、可见元素数量和帧间隔 P95，目标 ≤25 ms。保留每次原始结果。未达目标时先降低非焦点边和标签密度，再决定是否优化解析或分片。以上数字均为预算。
 
@@ -136,3 +137,25 @@ codebase-atlas/
 | TS/JS 专注 vs Tree-sitter 多语言起步 | v0.1 以 TypeScript Compiler API 覆盖 JS/TS。移动端扩展为 Swift、Objective-C、Kotlin 和 Java 增加 Tree-sitter 解析，并补充 React Native 桥接 | 有第二个确定的演示仓库、适合的语法树适配器和模块解析验收用例时，再排 Python 或 Rust |
 | 力导向 vs 目录分区 + 分层布局 | 选目录分区 + ELK Layered。目录关联可解释，固定坐标适合录屏，方向更容易阅读 | 如果实际样本大多数关系集中于少数巨型循环分量，先评估模块内局部布局，再决定是否引入力导向 |
 | DOM/SVG vs GPU 画布 | 选 PixiJS 画布 + React DOM 控件，Sigma.js 保留为图形需求较简单时的备选 | 先用同一图谱、同一 15 秒路线测帧间隔、标签清晰度、键盘可达性和实现复杂度，再锁定渲染依赖 |
+
+## 6. 后续待办
+
+当前总览按目录和 workspace 分区。用户需要先钻到文件或符号才能看到主要的调用关系和证据。下一阶段让用户从全仓搜索进入关系图，从选中符号沿调用者、被调用者或原生桥接继续探索。现有地图承担仓库概览和空间定位。[关系导航设计](./development.md#7-关系导航设计草案)
+
+### 与成熟工具的差距
+
+| 基准 | Atlas 的待补能力 |
+| --- | --- |
+| SciTools Understand 可按选中实体展开调用者、被调用者和依赖 | 在同一视图展开上下游，按关系类型和方向过滤，逐跳打开证据。[Understand 图谱](https://docs.scitools.com/help/graphs/open-a-graph.html) |
+| Sourcegraph 的精确导航用符号身份连接定义和引用 | 全仓查符号，区分同名与重载，导入构建产出的符号身份与引用。Swift/Objective-C 可评估 IndexStoreDB，Kotlin/Java 可评估 SCIP。[Sourcegraph 精确导航](https://sourcegraph.com/docs/code-navigation/precise-code-navigation) · [IndexStoreDB](https://github.com/swiftlang/indexstore-db) · [SCIP Java](https://github.com/scip-code/scip-java) |
+| Metro 按完整 resolver 配置选文件，RN Codegen 生成原生接口和注册相关产物 | 图谱区分 iOS 与 Android 的解析依据，并在有构建产物时核对新架构桥接。当前覆盖默认相对导入规则和可从源码确认的显式桥接。[Metro 解析](https://metrobundler.dev/docs/resolution/) · [RN Codegen](https://reactnative.dev/docs/the-new-architecture/using-codegen) |
+| dependency-cruiser 将依赖关系用于架构规则校验 | 从现有行级热区扩展到依赖边差异、可解释的影响路径，再接入规则与 CI。[dependency-cruiser](https://github.com/sverweij/dependency-cruiser) |
+
+### 优先级与完成条件
+
+- [ ] **P1 · 全仓符号搜索和上下游关系视图。** 从全景直接搜索尚未加载、未被入口文件重导出的 `normalize`，用键盘进入声明并查看现有调用者和被调用者。用 RN fixture 从 JS 调用追到 iOS 和 Android，再从原生声明反查 JS 调用点。每条边可定位证据，循环和大量邻接边可逐步展开。
+- [ ] **P1 · 真实移动端仓库的准确性基准。** 选一个公开 RN 仓库并固定提交，标注用户动作、JS 调用、两端原生实现和预期反查结果。用 Metro 和编译器或 Codegen 产物核对每一跳，记录误连、漏连、未解析原因与索引耗时。现有混合 fixture 作为快速回归用例。
+- [ ] **P1 · 可选精确索引导入。** 先为基准中漏连最多的一条路径接入对应索引产物。验收包含同名符号、重载、平台或构建变体，并在图上标明关系来源。默认模式继续提供免构建索引和清晰的降级状态。
+- [ ] **P2 · PR 关系差异与影响路径。** 用 PR URL 解析基线和目标并计算 merge base，展示新增及删除的依赖边。从修改符号反查受影响入口，逐跳给出证据和平台。用含重命名与关系变化的固定 PR fixture 验收。
+- [ ] **P2 · 扫描和解析诊断。** 分别报告扫描跳过文件数、未解析依赖数和原因，明确统计口径。用忽略规则和缺失导入 fixture 验证计数与详情一致。
+- [ ] **P2 · 发布验收。** 记录一次从空 Git 对象库到浏览器的完整联网验收，补 Linux tarball 测试和 CI。准备许可证、贡献文档及更新后的演示。公开发布使用单独确认的新版本。

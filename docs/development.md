@@ -2,7 +2,7 @@
 
 第一条可交付链路是用本地 TS/JS fixture 打开浏览器地图，找到包入口，点击重导出的符号，并定位到正确的声明行。先用这条链路联通 CLI、解析、布局、渲染和源码 API，再接远端仓库、Git 变更和 15 秒导览。[MVP 规划与数据流](./mvp-plan.md)
 
-本文中的目录、命令和接口是实现约定。实现采用 Node.js 22+、npm workspaces、TypeScript 6.x Compiler API、ELK Layered、PixiJS v8 和 React。
+当前实现采用 Node.js 22.18+、npm workspaces、TypeScript 6.x Compiler API、Tree-sitter WASM、ELK Layered、PixiJS v8 和 React。移动端基线见本地提交 `ba5177e`。全仓符号搜索和关系视图的设计见第 7 节，验收顺序集中在 MVP 规划的待办中。[后续待办](./mvp-plan.md#6-后续待办)
 
 ## 1. 实现顺序
 
@@ -61,23 +61,25 @@ CLI 为每次运行生成 `comparison`。总览发布前确定比较结果，总
 | 记录 | v0.1 必需字段与约束 |
 | --- | --- |
 | `GraphSnapshot` | `schemaVersion` 初始为 `1`，以及 `snapshotId`、`phase`、`repository`、`modules`、`files`、`symbols`、`edges`、`diagnostics` 和必需的 `comparison`。总览阶段有 `evidenceFiles`，其条目在完整阶段可从 `files` 查到。`repository` 含显示名、输入模式与可选目标提交 SHA。工作区绝对路径保留在服务进程内 |
-| `Module` | `id`、`path`、`name`、`fileCount`。按最近的 workspace 包归属。普通仓库按一级目录，根目录文件单独成区 |
+| `Module` | `id`、`path`、`name`、`fileCount`。按最近的 workspace 包归属。RN workspace 包的 `ios` 和 `android` 目录单独分区。普通仓库按一级目录，根目录文件单独成区 |
 | `File` | `id`、`moduleId`、`path`、`language`、`exportedSymbolIds`。重导出后的公开符号 ID 指向真实声明文件 |
 | `Symbol` | `id`、`fileId`、`name`、`qualifiedName`、`kind`、`declaration`。从文件路径、限定名、种类和稳定声明序号生成 ID。重载合并到可定位的实现 |
-| `Edge` | `id`、`kind`、`fromId`、`toId`、`locations`。导入、类型导入和重导出连接文件。可确认调用连接调用者符号和被调用符号，顶层调用以文件为源。聚合边按模块、方向和类型统计，保留代表性证据及总数 |
+| `Edge` | `id`、`kind`、`fromId`、`toId`、`locations`。导入、类型导入和重导出连接文件。`staticCall` 指向可确认的静态实现，`nativeBridge` 指向已匹配的原生声明。两类调用以调用者符号为源，顶层调用以文件为源。聚合边按模块、方向和类型统计，保留代表性证据及总数 |
 | `SourceRange` | `fileId`、`startLine`、`startColumn`、`endLine`、`endColumn`。行列从 1 开始，列按 UTF-16 代码单元计数，范围末端开区间。路径使用仓库相对 POSIX 格式 |
 | `Diagnostic` | `code`、`severity`、`message`，可选 `fileId` 和源范围。常见类型包括解析错误、缺失配置、未解析别名、外部依赖及无法静态确认的调用 |
 | `changes` | 在 `comparison.status` 为 `ready` 的完整快照中提供。记录 `baseSha`、`headSha`、按当前路径索引的新增与删除行数、当前侧改动行范围和重命名来源。彻底删除的文件保留路径与统计供摘要显示 |
 
 相对路径、扩展名映射、仓库内 `tsconfig` 路径映射、workspace 包导出和 barrel 重导出优先覆盖。`import type` 和类型重导出只进类型边。混合导入按有值的语句生成普通边。字面量 `import()` 和可确认的 `require()` 归入导入边，保持来源位置信息。无法找到仓库内真实实现的调用进入诊断，避免生成猜测边。个别文件语法错误时尽量保留其余结果。
 
-Git 比较以两个已解析提交树为输入。热度使用新增与删除行之和，当前侧变更区间与符号声明相交时才给符号标记。二进制变更只记录文件状态。纯删除通过重命名映射归入现存文件统计，或留在删除摘要。PR URL 和 merge base 对照属于 [v0.2 规划](./mvp-plan.md#4-里程碑与验收)。
+Git 比较以两个已解析提交树为输入。热度使用新增与删除行之和，当前侧变更区间与符号声明相交时才给符号标记。二进制变更只记录文件状态。纯删除通过重命名映射归入现存文件统计，或留在删除摘要。PR URL 和 merge base 对照见 [后续待办](./mvp-plan.md#6-后续待办)。
 
 ### 移动端分析
 
 Swift（`.swift`）、Objective-C（`.m`、`.mm`、`.h`）、Kotlin（`.kt`、`.kts`）和 Java（`.java`）使用 Tree-sitter 的 WASM 语法解析。在已选择的输入范围内，连接 SwiftPM 标准 `Sources/<Target>` 导入、JVM 类型和包导入、本地 Objective-C 头文件。源码和布局沿用同一套文件与符号 ID。
 
-识别 React Native 依赖声明后，JS/TS 相对导入按 Metro 默认规则记录 iOS 和 Android 的实际候选。JS 对原生方法的可确认调用产生 `nativeBridge` 边，调用点和原生声明分别保留源码位置。完整快照发布后，总览补充跨模块桥接边，文件分片提供可直接聚焦的原生实现。解析过程只读取源码和配置数据，不执行项目的构建脚本或 Metro 配置。
+识别 React Native 依赖声明后，JS/TS 相对导入按 Metro 的默认扩展名和平台顺序记录候选。共享文件可保留 iOS 和 Android 两条关系，平台文件按自身平台解析。现有桥接覆盖可追踪的 `NativeModules` 和带有字面模块名的 `TurboModuleRegistry` 调用，并匹配 JVM 的 `@ReactMethod`、Objective-C 导出宏和 Swift 的显式桥接声明。调用点与原生声明分别保留源码位置。完整快照发布后，总览补充跨模块桥接边，文件分片的 `nativeImplementations` 提供可直接聚焦的原生实现。
+
+默认分析只读取输入范围内的源码和配置数据。Metro 自定义 resolver、构建目标和构建生成的 Codegen 绑定属于精确索引扩展范围。[Metro 解析](https://metrobundler.dev/docs/resolution/) · [RN Codegen](https://reactnative.dev/docs/the-new-architecture/using-codegen)
 
 ## 4. 本机 HTTP 服务
 
@@ -126,6 +128,7 @@ React 管理查询、选择和源码侧栏，PixiJS 管理相机、画布对象�
 | --- | --- | --- |
 | `npm run test:analyzer` | `tests/fixtures/workspace` 内设入口 `src/index.ts`，从 `src/run.ts` 重导出 `Runner`，另放一个类型导入、一个无法解析别名和一段可确认的调用 | 边类型和方向正确，导出指向实现声明，能回查边的语句范围。加入 CRLF 与非 ASCII 样例检验行列转换 |
 | `npm run test:analyzer` | `tests/fixtures/changes` 的基线与目标提交，包含新增、删除和重命名 | 两个 ref 拿到预期 SHA，只给命中当前侧变更行的符号加标记。分析前后的工作区内容与当前分支一致 |
+| `npm run test:analyzer`、`npm run test:e2e`、`npm run test:release` | `tests/fixtures/mobile` 的 JS/TS、Swift、Objective-C、Kotlin 和 Java 样例 | 断言平台相对导入和原生桥接边，浏览器从入口文件跳到 Swift 和 Kotlin 声明，独立安装的 tarball 能索引移动端源码 |
 | `npm run test:e2e` | 同一目标 SHA 与同一图谱缓存。先省略 `--base`，随后指定一个模拟获取失败的有效基线 ref，再恢复基线获取 | 第二、三次均命中首轮的目标图谱缓存。每轮总览与 `--json` 的 `comparison` 一致，依次为 `not-requested`、`unavailable`（含 `failureStage: fetch` 和本次 `requestedBase`）、`ready`。前两轮省略 `changedFileCount` 与 `changes`。第三轮断言计数为预期正数并匹配范围内的变更记录数 |
 | `npm run test:e2e` | 比较两个不同提交，文件变更全部发生在所选子目录之外 | 总览与 `--json` 均返回 `comparison.status: ready` 和 `changedFileCount: 0`。`--json` 的 `changes` 存在且文件记录为空，页面仅凭总览响应就显示“无变更” |
 | `npm run test:map` | 循环依赖、聚合边和异步分片 fixture | 两次布局坐标一致，三层可见性符合阈值，回滞区域内不抖动，某个分片延迟时焦点仍有效。保存三层截图 |
@@ -140,3 +143,26 @@ React 管理查询、选择和源码侧栏，PixiJS 管理相机、画布对象�
 双提交联网验收使用 `openai/openai-agents-js`，目标为 `8aeac0eb255dbdff9adcdc65a0eae638cbcea74f`，基线为 `7589b9c40120b89a7d2d28a5a60b4defe1ed7bf5`。先前只读复测确认，目标浅拉取后缺少基线对象，分别获取后 `packages/agents-core/src/metadata.ts` 的预期差异为新增 2 行、删除 2 行。[目标提交及文件差异](https://github.com/openai/openai-agents-js/commit/8aeac0eb255dbdff9adcdc65a0eae638cbcea74f) · [基线提交](https://github.com/openai/openai-agents-js/commit/7589b9c40120b89a7d2d28a5a60b4defe1ed7bf5)
 
 性能记录同时保留仓库提交、文件与边规模、浏览器版本、设备与视口。5 次总览测量从页面连接开始，预缓存仓库源、清除图谱缓存，取中位数，目标 ≤3 秒。冷下载与索引单独计时。热身后播放三次固定导览，记录 `requestAnimationFrame` 帧间隔 P95，目标 ≤25 ms。录屏使用同一提交与配置，保留截图和原始测量数据。首帧超时的样片按真实进度呈现或剪辑。[分镜和发布验收](./mvp-plan.md#3-30-秒演示视频)
+
+## 7. 关系导航设计草案
+
+本节定义下一阶段的交付边界。最小闭环是全仓搜索、选中符号、查看有向邻接关系、打开调用点或声明。首轮可用当前完整快照实现，验收优先级见 MVP 待办。[后续待办](./mvp-plan.md#6-后续待办)
+
+### 从全仓搜索到符号关系
+
+- 在本机服务内从完整快照建立有界符号查询和正反邻接索引。查询结果带 `snapshotId`、符号 ID、文件和声明位置，可在加载文件分片前展示。复用现有分片与源码 API 打开结果。
+- 选中符号后，先展示一跳。上游为指向该符号的边，下游为从该符号出发的边。用户可按方向和边类型筛选，按需展开下一跳。结果排序应稳定，循环应去重，大量邻接边应有分页或展开入口。
+- 复用 `Edge.locations` 定位关系证据，分别展示调用点和目标声明。以已索引的 `staticCall`、`nativeBridge` 为首轮验收范围。界面应显示当前索引范围，并区分索引中、查询无结果及分片读取失败。
+- 关系导航以选中实体为中心。总览和当前相机负责帮助用户保留位置。由关系视图打开文件、符号或证据时，沿用现有键盘、分片、源码和相机行为。
+
+### 增补精确索引
+
+先固定一个公开 RN 仓库提交，从可复现的 JS 入口双向核对 iOS、Android 声明和引用。记录期望边、实际边、误连、漏连和未解析原因，分开计量快速索引和精确索引的耗时。
+
+根据基准结果逐个接入构建索引。Swift 和 Objective-C 可读取 Index Store，Kotlin 和 Java 可导入 SCIP，RN 可读取已有 Metro 解析或 Codegen 产物。精确模式要明确提交、平台和构建变体，保留关系来源及可跳转位置。缺失、过期或变体不匹配的产物应有可读状态。默认扫描继续使用已有的只读、免构建路径。[IndexStoreDB](https://github.com/swiftlang/indexstore-db) · [SCIP](https://github.com/scip-code/scip) · [Metro 解析](https://metrobundler.dev/docs/resolution/) · [RN Codegen](https://reactnative.dev/docs/the-new-architecture/using-codegen)
+
+### 验收第一批改动
+
+- 在未打开过声明文件的情况下搜索 `normalize`，确认结果对应 `tests/fixtures/workspace/packages/core/src/run.ts` 的声明。以键盘选中后查看调用者和被调用者。
+- 用 `tests/fixtures/mobile` 验证从 JS 同时查看 iOS 和 Android 桥接，再从任一原生符号反查 JS。路径之外的同名符号不应被误连。保留调用点和声明行的浏览器断言。
+- 验证循环、部分结果和分片暂未就绪。运行类型检查、解析、地图与浏览器回归测试。改动打包入口或依赖时再跑独立安装验收，并把新产物写入单独的 `ATLAS_TEST_RESULTS` 目录。
