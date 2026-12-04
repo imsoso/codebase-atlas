@@ -68,7 +68,7 @@ function overlaps(a: Bounds, b: Bounds) {
 }
 
 export function focusedSymbolLabel(node: SceneNode, camera: Camera): Bounds | undefined {
-  if (!node.selected || node.kind !== 'symbol') return undefined;
+  if (!node.selected || node.kind === 'module') return undefined;
   const scale = camera.base * camera.zoom;
   const width = Math.min(Math.max(52, node.label.length * 9.5 + 26), Math.max(52, Math.min(350, camera.viewport.width - 20)));
   if (node.bounds.width * scale >= width && node.bounds.height * scale >= 28) return undefined;
@@ -156,9 +156,12 @@ export function project(overview: Overview, detail: Detail, camera: Camera, sele
   const occupied: Bounds[] = [];
   for (const node of [...nodes].reverse()) {
     if (labels.size >= 72) break;
-    if (!node.selected && node.bounds.width * pixels < (node.kind === 'module' ? 38 : 31)) continue;
+    const screenWidth = node.bounds.width * pixels;
+    if (!node.selected && screenWidth < (node.kind === 'module' ? 24 : 5)) continue;
     const at = toScreen(camera, center(node.bounds));
-    const width = Math.max(32, Math.min(210, node.bounds.width * pixels - 8, node.label.length * 8 + 12));
+    const width = screenWidth >= 48
+      ? Math.max(32, Math.min(210, screenWidth - 8, node.label.length * 8 + 12))
+      : Math.max(64, Math.min(180, node.label.length * 8 + 14));
     const label = { x: at.x - width / 2, y: at.y - 10, width, height: 24 };
     if (!node.selected && occupied.some(rect => overlaps(rect, label))) continue;
     labels.add(node.id);

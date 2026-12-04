@@ -97,15 +97,23 @@ export async function createCanvas(element: HTMLDivElement) {
       const midpoint = toScreen(camera, center(node.bounds));
       const titleSize = module ? Math.min(20, Math.max(12, Math.round(w / 14))) : active ? 16 : 12;
       const compact = focusedSymbolLabel(node, camera);
+      const pill = !compact && w < 48;
       if (compact) {
         shapes.roundRect(compact.x, compact.y, compact.width, compact.height, 7)
           .fill({ color: 0x23483f }).stroke({ width: 1.5, color: mint });
       }
-      const showMeta = !compact && (module || symbol && active) && h > 52 && w > 96;
-      const visibleWidth = Math.max(32, Math.min(width - 24, w - 16));
+      const showMeta = !compact && !pill && (module || symbol && active) && h > 52 && w > 96;
+      const visibleWidth = pill
+        ? Math.min(width - 24, 156)
+        : Math.max(32, Math.min(width - 24, w - 16));
       const maximumChars = Math.max(4, Math.floor((compact ? compact.width - 15 : visibleWidth) / (titleSize * .6)));
       const title = module && !active && node.label.length > maximumChars ? node.label.split('/').at(-1)! : node.label;
       const name = active && !compact || title.length <= maximumChars ? title : title.slice(0, maximumChars - 1) + '…';
+      if (pill) {
+        const pillWidth = Math.max(36, Math.min(visibleWidth + 12, name.length * titleSize * .62 + 14));
+        shapes.roundRect(midpoint.x - pillWidth / 2, midpoint.y - 10, pillWidth, 20, 5)
+          .fill({ color: 0x13202c, alpha: .9 }).stroke({ width: 1, color: node.entry ? 0x55807b : 0x354b5c, alpha: .85 });
+      }
       let item = pool.get(node.id);
       if (!item) {
         item = { title: new Text(), meta: new Text() };
