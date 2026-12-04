@@ -1,0 +1,5 @@
+{
+  "name": "atlas-demo",
+  "private": true,
+  "workspaces": ["packages/*"]
+}

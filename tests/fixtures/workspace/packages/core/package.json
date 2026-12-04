@@ -1,0 +1,1 @@
+{ "name": "@atlas-demo/core", "exports": { ".": { "import": "./dist/index.js" }, "./*": "./dist/*.js" } }

@@ -1,0 +1,18 @@
+{
+  "name": "codebase-atlas",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Explore a TypeScript or JavaScript repository as an interactive map",
+  "engines": { "node": ">=22" },
+  "bin": { "codebase-atlas": "dist/cli.js" },
+  "files": ["dist"],
+  "scripts": {
+    "build": "esbuild src/cli.ts src/worker.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outdir=dist"
+  },
+  "dependencies": {
+    "elkjs": "0.12.2",
+    "ignore": "^7.0.5",
+    "typescript": "6.0.3"
+  },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
