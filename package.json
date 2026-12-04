@@ -1,6 +1,11 @@
 {
   "name": "codebase-atlas-workspace",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/imsoso/codebase-atlas.git"
+  },
   "type": "module",
   "engines": { "node": ">=22.18.0" },
   "workspaces": ["apps/*", "packages/*"],

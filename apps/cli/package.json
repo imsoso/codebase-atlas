@@ -1,8 +1,40 @@
 {
   "name": "codebase-atlas-cli",
   "version": "0.2.0",
+  "license": "MIT",
   "type": "module",
-  "description": "Explore JavaScript, TypeScript, React Native, iOS and Android code as an interactive map",
+  "description": "Turn TypeScript, JavaScript, React Native, Swift, Objective-C, Kotlin, and Java repositories into an interactive, zoomable architecture map.",
+  "keywords": [
+    "codebase-visualization",
+    "architecture-diagram",
+    "dependency-graph",
+    "call-graph",
+    "static-analysis",
+    "codebase-map",
+    "typescript",
+    "javascript",
+    "react-native",
+    "swift",
+    "kotlin",
+    "java",
+    "objective-c",
+    "tree-sitter",
+    "monorepo",
+    "git-diff",
+    "pixijs",
+    "elkjs",
+    "developer-tools",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/imsoso/codebase-atlas.git",
+    "directory": "apps/cli"
+  },
+  "homepage": "https://github.com/imsoso/codebase-atlas#readme",
+  "bugs": {
+    "url": "https://github.com/imsoso/codebase-atlas/issues"
+  },
   "engines": {
     "node": ">=22"
   },
