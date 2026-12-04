@@ -157,7 +157,7 @@ export function project(overview: Overview, detail: Detail, camera: Camera, sele
   for (const node of [...nodes].reverse()) {
     if (labels.size >= 72) break;
     const screenWidth = node.bounds.width * pixels;
-    if (!node.selected && screenWidth < (node.kind === 'module' ? 24 : 5)) continue;
+    if (!node.selected && screenWidth < (node.kind === 'module' ? 24 : .5)) continue;
     const at = toScreen(camera, center(node.bounds));
     const width = screenWidth >= 48
       ? Math.max(32, Math.min(210, screenWidth - 8, node.label.length * 8 + 12))
