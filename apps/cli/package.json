@@ -1,11 +1,17 @@
 {
   "name": "codebase-atlas-cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Explore JavaScript, TypeScript, React Native, iOS and Android code as an interactive map",
-  "engines": { "node": ">=22" },
-  "bin": { "codebase-atlas": "dist/cli.js" },
-  "files": ["dist"],
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "codebase-atlas": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "esbuild src/cli.ts src/worker.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outdir=dist"
   },
@@ -16,5 +22,7 @@
     "typescript": "6.0.3",
     "web-tree-sitter": "0.25.10"
   },
-  "devDependencies": { "esbuild": "0.28.2" }
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
 }
