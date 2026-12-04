@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createAtlasServer } from '../apps/cli/src/server.ts';
-import type { Overview, SourceWindow } from '../packages/graph-schema/src/index.ts';
+import type { Overview, RelationsResponse, SearchResponse, SourceWindow } from '../packages/graph-schema/src/index.ts';
 import { buildLayout } from '../packages/layout/src/index.ts';
 import { changeRepo } from './change-repo.ts';
 import { cli, exec, fixture, graphs, root, runJson, startCli, temp } from './helpers.ts';
@@ -170,8 +170,97 @@ process.exit(result.status ?? 1);
           assert.equal(comparison.requestedBase, baseRef);
         }
       }
-    } finally {
+      } finally {
       await viewer.stop();
     }
   }
+});
+
+test('search and relations endpoints enforce validation, status transitions, pagination, cycles and direct file matching', async t => {
+  const directory = await fixture(t, 'workspace');
+  const { input, overview, full } = await graphs(directory);
+  const server = await createAtlasServer(staticRoot);
+  t.after(() => server.close());
+  const layout = await buildLayout(overview);
+  server.publishOverview(input, overview, layout);
+  const base = server.origin + '/api/v1/snapshots/' + overview.snapshotId;
+
+  // overview-ready: invalid params -> 400; valid requests -> 503 DETAIL_PENDING
+  assert.equal((await fetch(base + '/search?q=%20%20')).status, 400);
+  assert.equal((await fetch(base + '/search?q=' + 'a'.repeat(129))).status, 400);
+  assert.equal((await fetch(base + '/search?q=normalize&limit=0')).status, 400);
+  assert.equal((await fetch(base + '/search?q=normalize&limit=101')).status, 400);
+  assert.equal((await fetch(base + '/search?q=normalize&offset=-1')).status, 400);
+  const appIndex = full.files.find(file => file.path === 'packages/app/src/index.ts')!;
+  assert.equal((await fetch(base + '/relations/' + appIndex.id + '?direction=sideways')).status, 400);
+  assert.equal((await fetch(base + '/relations/' + appIndex.id + '?kind=import')).status, 400);
+
+  const pendingSearch = await fetch(base + '/search?q=normalize');
+  assert.equal(pendingSearch.status, 503);
+  assert.equal((await pendingSearch.json()).error.code, 'DETAIL_PENDING');
+  const pendingRel = await fetch(base + '/relations/' + appIndex.id);
+  assert.equal(pendingRel.status, 503);
+  assert.equal((await pendingRel.json()).error.code, 'DETAIL_PENDING');
+  assert.equal((await fetch(base.replace(overview.snapshotId, 'snapshot-old') + '/search?q=normalize')).status, 409);
+
+  // Add a synthetic cycle on two existing symbols to verify cycle handling in relations
+  const boot = full.symbols.find(symbol => symbol.qualifiedName === 'boot')!;
+  const normalize = full.symbols.find(symbol => symbol.qualifiedName === 'normalize')!;
+  const format = full.symbols.find(symbol => symbol.qualifiedName === 'format')!;
+  const cycleEdge = {
+    id: 'edge-synthetic-cycle',
+    kind: 'staticCall' as const,
+    fromId: format.id,
+    toId: normalize.id,
+    locations: [format.declaration],
+  };
+  const augmented = { ...full, edges: [...full.edges, cycleEdge] };
+  server.publishFull(augmented, await buildLayout(augmented, { overviewLayout: layout }));
+
+  // ready: unknown entity -> 404; empty match -> 200 []
+  assert.equal((await fetch(base + '/relations/file-missing')).status, 404);
+  const emptySearch = await fetch(base + '/search?q=noSuchSymbolXYZ').then(r => r.json()) as SearchResponse;
+  assert.deepEqual(emptySearch, { snapshotId: full.snapshotId, items: [], nextOffset: null });
+
+  // Pure re-export file hit + normalize hit
+  const coreIndexSearch = await fetch(base + '/search?q=core/src/index.ts').then(r => r.json()) as SearchResponse;
+  assert.equal(coreIndexSearch.items[0].kind, 'file');
+  assert.equal(coreIndexSearch.items[0].path, 'packages/core/src/index.ts');
+
+  // Pagination on search
+  const page1 = await fetch(base + '/search?q=index&limit=1&offset=0').then(r => r.json()) as SearchResponse;
+  assert.equal(page1.items.length, 1);
+  assert.equal(page1.nextOffset, 1);
+  const page2 = await fetch(base + '/search?q=index&limit=1&offset=1').then(r => r.json()) as SearchResponse;
+  assert.equal(page2.items.length, 1);
+  assert.notEqual(page2.items[0].entityId, page1.items[0].entityId);
+
+  // Direct file matching: packages/app/src/index.ts only has L16 top-level call, NOT boot's calls
+  const fileRelations = await fetch(base + '/relations/' + appIndex.id).then(r => r.json()) as RelationsResponse;
+  assert.equal(fileRelations.items.length, 1);
+  assert.equal(fileRelations.items[0].from.entityId, appIndex.id);
+  assert.equal(fileRelations.items[0].to.entityId, normalize.id);
+  assert.equal(fileRelations.items[0].locations[0].startLine, 16);
+
+  // Upstream & downstream + cycle + pagination on normalize
+  const normIn1 = await fetch(base + '/relations/' + normalize.id + '?direction=in&limit=2&offset=0').then(r => r.json()) as RelationsResponse;
+  assert.equal(normIn1.items.length, 2);
+  assert.equal(normIn1.nextOffset, 2);
+  const normIn2 = await fetch(base + '/relations/' + normalize.id + '?direction=in&limit=2&offset=2').then(r => r.json()) as RelationsResponse;
+  assert.equal(normIn2.items.length, 2);
+  assert.equal(normIn2.nextOffset, null);
+  const callers = [...normIn1.items, ...normIn2.items].map(item => item.from.entityId);
+  assert.ok(callers.includes(boot.id));
+  assert.ok(callers.includes(appIndex.id));
+  assert.ok(callers.includes(format.id));
+
+  // Error state during detail generation returns 500 DETAIL_FAILED
+  const failedServer = await createAtlasServer(staticRoot);
+  t.after(() => failedServer.close());
+  failedServer.publishOverview(input, overview, layout);
+  failedServer.fail(new Error('detail boom'));
+  const failedBase = failedServer.origin + '/api/v1/snapshots/' + overview.snapshotId;
+  const failedSearch = await fetch(failedBase + '/search?q=normalize');
+  assert.equal(failedSearch.status, 500);
+  assert.equal((await failedSearch.json()).error.code, 'DETAIL_FAILED');
 });

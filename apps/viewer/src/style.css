@@ -181,6 +181,37 @@ progress::-moz-progress-bar { background: var(--mint); }
 .symbol-row { font: 12px var(--mono); }
 .file-edges { font-size: 11px; color: #adc0ce; margin-top: 4px; }
 summary { cursor: pointer; padding: 5px; }
+.relation-panel { border-bottom: 1px solid var(--border); padding: 10px 10px 11px; display: flex; flex-direction: column; gap: 7px; }
+.relation-panel .section-title { margin: 2px 4px 2px; }
+.relation-target { display: flex; align-items: center; gap: 6px; padding: 0 4px; min-width: 0; }
+.relation-target strong { font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.relation-badge, .cycle-badge { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; font: 10px var(--mono); }
+.relation-badge { background: #233745; color: #b7d3e0; }
+.cycle-badge { background: #4a3123; color: #f6bf8c; border: 1px solid #6b4530; }
+.relation-filters { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 4px; }
+.filter-chip { padding: 3px 8px; border: 1px solid var(--border); border-radius: 4px; background: #101923; color: var(--muted); font-size: 11px; }
+.filter-chip:hover { border-color: #465d6e; color: #dce7ef; }
+.filter-chip.active { border-color: #4a826f; background: #213a36; color: #ceefe0; }
+.relation-status { margin: 2px 4px; font-size: 11px; }
+.relation-list { display: flex; flex-direction: column; gap: 5px; }
+.relation-item { display: flex; flex-direction: column; gap: 3px; padding: 5px; border: 1px solid #243341; border-radius: 5px; background: #121c26; }
+.relation-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.relation-dir { flex-shrink: 0; font-size: 10px; padding: 1px 4px; border-radius: 3px; background: #1d2c3a; color: #9fc0d4; }
+.relation-dir.in { color: #9be8ca; background: #1d3630; }
+.relation-dir.out { color: #ebba7e; background: #332a1d; }
+.relation-node { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 3px 5px; border: 0; border-radius: 4px; background: transparent; text-align: left; }
+.relation-node:hover { background: #1f3040; }
+.relation-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); color: #dce8ef; }
+.relation-kind { margin-left: auto; flex-shrink: 0; font: 10px var(--mono); color: var(--muted); }
+.relation-expand { flex-shrink: 0; padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; background: #182531; color: #b7cad6; font-size: 10px; }
+.relation-expand:hover { background: #233542; color: #fff; }
+.relation-evidence { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 5px; }
+.relation-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 10px var(--mono); color: var(--muted); }
+.relation-locs { display: flex; flex-wrap: wrap; gap: 4px; flex-shrink: 0; }
+.relation-loc { padding: 1px 5px; border: 1px solid #304553; border-radius: 3px; background: #172530; color: var(--mint); font: 10px var(--mono); }
+.relation-loc:hover { background: #25453c; }
+.relation-more { align-self: flex-start; margin-top: 2px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 4px; background: #182531; color: #cde1ec; font-size: 11px; }
+.relation-more:hover:enabled { background: #233542; }
 .source-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; padding: 8px 10px; min-height: 35px; border-bottom: 1px solid #2c3e4b; }
 .source-path { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 10px var(--mono); color: #c4d5df; }
 .line-badge { padding: 2px 5px; color: #bee9d9; background: #25453c; border-radius: 4px; font: 10px var(--mono); }

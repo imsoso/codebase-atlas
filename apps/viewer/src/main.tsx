@@ -2,15 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, PointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { center } from '../../../packages/graph-schema/src/index.ts';
-import type { Edge, FileNode, SourceRange, Symbol } from '../../../packages/graph-schema/src/index.ts';
+import type {
+  Edge, FileNode, RelationEndpoint, SearchItem as ServerSearchItem, SourceRange, Symbol,
+} from '../../../packages/graph-schema/src/index.ts';
 import {
   focusCamera, hitTest, initialCamera, project, semanticLevel, thresholds, toScreen, zoomAt,
 } from '../../../packages/map-view/src/index.ts';
 import type { Camera, Level, Selection, Viewport, VisibleScene } from '../../../packages/map-view/src/index.ts';
 import { sampleTour } from '../../../packages/tour/src/index.ts';
 import type { TourPlan, TourResult } from '../../../packages/tour/src/index.ts';
-import { atlas, errorMessage } from './api.ts';
-import { ChangeRows, CompareStatus, edgeNames, Evidence, SectionTitle, SourcePane } from './panels.tsx';
+import { atlas, errorMessage, RequestError } from './api.ts';
+import { ChangeRows, CompareStatus, edgeNames, Evidence, RelationPanel, SectionTitle, SourcePane } from './panels.tsx';
 import { useAtlas } from './use-atlas.ts';
 import './style.css';
 
@@ -42,6 +44,9 @@ function Viewer() {
   const [query, setQuery] = useState('');
   const [activeResult, setActiveResult] = useState(0);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [serverSearch, setServerSearch] = useState<ServerSearchItem[]>([]);
+  const [searchStatus, setSearchStatus] = useState<'idle' | 'loading' | 'ready' | 'pending' | 'error'>('idle');
+  const [searchError, setSearchError] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const [tour, setTour] = useState<TourResult>();
   const [tourMode, setTourMode] = useState<TourMode>('idle');
@@ -139,23 +144,46 @@ function Viewer() {
   }, [overview, status.state, loadModule, requestAround]);
 
   useEffect(() => {
-    if (!overview || status.state !== 'ready') return;
-    // Load the first package entry on a quiet page and search other module manifests on demand.
-    if (!query.trim()) {
-      const first = overview.modules.find(module => module.id === selection.moduleId) ?? overview.modules[0];
-      if (first) void loadModule(first.id);
+    if (!overview || status.state !== 'ready' || query.trim()) return;
+    const first = overview.modules.find(module => module.id === selection.moduleId) ?? overview.modules[0];
+    if (first) void loadModule(first.id);
+  }, [overview, status.state, selection.moduleId, query, loadModule]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!overview || !trimmed) {
+      setServerSearch([]);
+      setSearchStatus('idle');
+      setSearchError('');
       return;
     }
-    let cancelled = false;
-    const handle = window.setTimeout(async () => {
-      for (let i = 0; i < overview.modules.length && !cancelled; i += 5) {
-        const shards = await Promise.all(overview.modules.slice(i, i + 5).map(module => loadModule(module.id)));
-        if (cancelled) return;
-        await Promise.all(shards.flatMap(shard => shard?.entryFileIds ?? []).map(id => loadFile(id)));
-      }
-    }, 140);
-    return () => { cancelled = true; clearTimeout(handle); };
-  }, [overview, status.state, selection.moduleId, query, loadModule, loadFile]);
+    const controller = new AbortController();
+    setSearchStatus('loading');
+    setSearchError('');
+    const handle = window.setTimeout(() => {
+      atlas.search(overview.snapshotId, trimmed, { limit: 15, signal: controller.signal })
+        .then(response => {
+          if (controller.signal.aborted) return;
+          setServerSearch(response.items);
+          setSearchStatus('ready');
+        })
+        .catch(error => {
+          if (controller.signal.aborted) return;
+          if (error instanceof RequestError && error.status === 503) {
+            setServerSearch([]);
+            setSearchStatus('pending');
+            return;
+          }
+          setServerSearch([]);
+          setSearchStatus('error');
+          setSearchError(errorMessage(error));
+        });
+    }, 120);
+    return () => {
+      controller.abort();
+      clearTimeout(handle);
+    };
+  }, [overview, status.state, query]);
 
   const cancelTour = useCallback(() => {
     const current = playback.current;
@@ -202,6 +230,21 @@ function Viewer() {
     if (token === navigation.current && camera.current) draw(camera.current);
   }
 
+  async function focusFileById(fileId: string) {
+    manual();
+    const token = navigation.current;
+    const shard = await loadFile(fileId);
+    if (token !== navigation.current || !shard) return;
+    setEdge(undefined);
+    select({ id: shard.file.id, moduleId: shard.file.moduleId, fileId: shard.file.id });
+    if (camera.current) draw(focusCamera(camera.current, shard.file.bounds, 'files'));
+    await Promise.all([
+      loadModule(shard.file.moduleId),
+      openSource(shard.file.id, 1),
+    ]);
+    if (token === navigation.current && camera.current) draw(camera.current);
+  }
+
   async function focusSymbol(symbol: Symbol) {
     manual();
     const token = navigation.current;
@@ -215,6 +258,21 @@ function Viewer() {
     select({ id: symbol.id, moduleId: shard.file.moduleId, fileId: symbol.fileId });
     if (camera.current) draw(focusCamera(camera.current, bounds, 'symbols'));
     void openSource(symbol.fileId, symbol.declaration.startLine);
+  }
+
+  function focusEndpoint(endpoint: RelationEndpoint) {
+    if (endpoint.kind === 'file') {
+      void focusFileById(endpoint.fileId);
+      return;
+    }
+    void focusSymbol({
+      id: endpoint.entityId,
+      fileId: endpoint.fileId,
+      name: endpoint.name,
+      qualifiedName: endpoint.name,
+      kind: 'symbol',
+      declaration: endpoint.declaration,
+    });
   }
 
   function focusEdge(selected: Edge) {
@@ -391,18 +449,38 @@ function Viewer() {
   const normal = query.trim().toLowerCase();
   const results: SearchItem[] = [];
   if (normal && overview) {
-    const add = (item: SearchItem) => {
-      if (item.name.toLowerCase().includes(normal) || item.description.toLowerCase().includes(normal)) results.push(item);
-    };
-    const symbols = new Map<string, Symbol>();
-    for (const shard of detail.files.values()) for (const symbol of [...shard.exports, ...shard.symbols]) symbols.set(symbol.id, symbol);
-    for (const symbol of symbols.values()) add({ id: symbol.id, name: symbol.qualifiedName, description: paths.get(symbol.fileId) ?? symbol.kind, run: () => { void focusSymbol(symbol); } });
-    for (const shard of detail.modules.values()) for (const file of shard.files) {
-      add({ id: file.id, name: short(file.path), description: file.path, run: () => { void focusFile(file); } });
+    for (const item of serverSearch) {
+      if (item.kind === 'symbol') {
+        results.push({
+          id: item.entityId,
+          name: item.qualifiedName,
+          description: item.path + ' · L' + item.declaration.startLine,
+          run: () => {
+            void focusSymbol({
+              id: item.entityId,
+              fileId: item.fileId,
+              name: item.name,
+              qualifiedName: item.qualifiedName,
+              kind: item.symbolKind,
+              declaration: item.declaration,
+            });
+          },
+        });
+      } else {
+        results.push({
+          id: item.entityId,
+          name: item.name,
+          description: item.path,
+          run: () => { void focusFileById(item.fileId); },
+        });
+      }
     }
-    for (const module of overview.modules) add({ id: module.id, name: module.name, description: module.path, run: () => focusModule(module.id) });
-    results.sort((a, b) => Number(b.name.toLowerCase() === normal) - Number(a.name.toLowerCase() === normal) || Number(b.name.toLowerCase().startsWith(normal)) - Number(a.name.toLowerCase().startsWith(normal)));
-    results.splice(9);
+    for (const module of overview.modules) {
+      if (module.name.toLowerCase().includes(normal) || module.path.toLowerCase().includes(normal)) {
+        results.push({ id: module.id, name: module.name, description: '模块 · ' + module.path, run: () => focusModule(module.id) });
+      }
+    }
+    results.splice(15);
   }
 
   function chooseSearch(event?: FormEvent) {
@@ -462,7 +540,10 @@ function Viewer() {
             <kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} K</kbd>
           </form>
           {showSearch && <div className="search-results" id="search-results" role="listbox" aria-label="搜索结果">
-            {results.length === 0 && <p className="muted">暂无匹配。</p>}
+            {searchStatus === 'pending' && <p className="muted" role="status">正在索引文件与符号…</p>}
+            {searchStatus === 'error' && <p className="error" role="alert">{searchError}</p>}
+            {searchStatus === 'loading' && results.length === 0 && <p className="muted" role="status">正在搜索…</p>}
+            {searchStatus === 'ready' && results.length === 0 && <p className="muted">暂无匹配。</p>}
             {results.map((item, index) => <button id={'result-' + item.id} role="option" aria-selected={index === activeResult} key={item.id} onMouseDown={event => event.preventDefault()}
               onClick={() => { item.run(); setQuery(''); setCommandOpen(false); searchRef.current?.blur(); }}><strong>{item.name}</strong><small>{item.description}</small></button>)}
           </div>}
@@ -553,6 +634,19 @@ function Viewer() {
               </button>)}
             </details>}
           </div>}
+          {selection.id && selection.fileId && <RelationPanel
+            snapshotId={overview?.snapshotId}
+            ready={status.state === 'ready'}
+            entityId={selection.id}
+            entityKind={selection.id === selection.fileId ? 'file' : 'symbol'}
+            entityName={selection.id === selection.fileId
+              ? short(paths.get(selection.fileId) ?? activeFile?.file.path ?? selection.fileId)
+              : (symbolList.find(symbol => symbol.id === selection.id)?.qualifiedName
+                ?? activeFile?.symbols.find(symbol => symbol.id === selection.id)?.qualifiedName
+                ?? selection.id)}
+            onFocusEndpoint={focusEndpoint}
+            onSource={showRange}
+          />}
           {data.source?.state === 'ready' && <SourcePane data={data.source.data} end={data.source.end} />}
           {data.source?.state === 'loading' && <p className="inspection-empty" role="status">正在读取第 {data.source.line} 行…</p>}
           {data.source?.state === 'error' && <p className="inspection-empty error" role="alert">{data.source.message}</p>}

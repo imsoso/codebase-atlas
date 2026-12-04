@@ -135,6 +135,11 @@ test('browser opens dependency evidence while shard generation is on hold', asyn
   await page.locator('.code-line.active[data-line="' + evidence.startLine + '"]').first().waitFor();
   const route = server.origin + '/api/v1/snapshots/' + overview.snapshotId;
   assert.equal((await fetch(route + '/files/' + evidence.fileId)).status, 503);
+  const search = page.getByRole('combobox');
+  await search.fill('core');
+  await page.locator('.search-results').getByText('正在索引文件与符号…').waitFor();
+  await page.getByRole('option', { name: /core/ }).first().waitFor();
+  await search.fill('');
   server.publishFull(full, await buildLayout(full, { overviewLayout: layout }));
   await page.getByText('索引完成').waitFor();
   assert.equal((await fetch(route + '/files/' + evidence.fileId)).status, 200);
@@ -184,4 +189,93 @@ test('React Native bridge navigation opens the Swift and Kotlin implementations'
   await page.locator('.source-path').filter({ hasText: /^android\/DeviceModule\.kt$/ }).waitFor();
   await page.locator('.code-line.active code').filter({ hasText: '@ReactMethod' }).waitFor();
   await page.screenshot({ path: join(await outputDirectory(), 'react-native-to-kotlin.png') });
+});
+
+test('full-repo search and relation panel navigate workspace symbols, re-export files and direct file calls', { timeout: 35000 }, async t => {
+  const directory = await fixture(t, 'workspace');
+  const viewer = await startCli(directory, [], { ...process.env, CODEBASE_ATLAS_CACHE: await temp(t) });
+  t.after(viewer.stop);
+  const browser = await launchChrome();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(viewer.origin);
+  await canvasReady(page, 'modules');
+  await page.getByText('索引完成').waitFor();
+
+  // Search normalize from overview without opening declaration file first
+  const search = page.getByRole('combobox');
+  await search.fill('normalize');
+  await page.getByRole('option', { name: /normalize/ }).first().waitFor();
+  await search.press('Enter');
+  await canvasReady(page, 'symbols');
+  await page.locator('.source-path').filter({ hasText: /^packages\/core\/src\/run\.ts$/ }).waitFor();
+  await page.locator('.code-line.active').first().waitFor();
+
+  // Relation panel shows upstream (boot, Runner.run, packages/app/src/index.ts L16) and downstream (format)
+  const panel = page.locator('.relation-panel');
+  await panel.waitFor();
+  await panel.locator('.relation-item', { hasText: 'boot' }).waitFor();
+  await panel.locator('.relation-item', { hasText: 'Runner.run' }).waitFor();
+  const appFileRelation = panel.locator('.relation-item', { hasText: 'L16' });
+  await appFileRelation.waitFor();
+  assert.match(await appFileRelation.innerText(), /packages\/app\/src\/index\.ts/);
+  await panel.locator('.relation-item', { hasText: 'format' }).waitFor();
+
+  // Expand packages/app/src/index.ts file node: only L16 top-level call, no boot calls
+  await appFileRelation.getByRole('button', { name: '展开' }).click();
+  const nestedItems = appFileRelation.locator('.relation-list .relation-item');
+  await nestedItems.first().waitFor();
+  assert.equal(await nestedItems.count(), 1);
+  assert.match(await nestedItems.first().innerText(), /normalize/);
+  await nestedItems.first().getByRole('button', { name: 'L16' }).click();
+  await page.locator('.source-path').filter({ hasText: /^packages\/app\/src\/index\.ts$/ }).waitFor();
+  await page.locator('.code-line.active[data-line="16"]').waitFor();
+
+  // Search pure re-export file core/src/index.ts
+  await search.fill('core/src/index.ts');
+  await page.getByRole('option', { name: /packages\/core\/src\/index\.ts/ }).first().waitFor();
+  await search.press('Enter');
+  await page.locator('.source-path').filter({ hasText: /^packages\/core\/src\/index\.ts$/ }).waitFor();
+});
+
+test('mobile relation panel connects JS calls to Swift/Kotlin/Java and reverses from native symbols', { timeout: 35000 }, async t => {
+  const directory = await fixture(t, 'mobile');
+  const viewer = await startCli(directory, [], { ...process.env, CODEBASE_ATLAS_CACHE: await temp(t) });
+  t.after(viewer.stop);
+  const browser = await launchChrome();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(viewer.origin);
+  await canvasReady(page, 'modules');
+  await page.getByText('索引完成').waitFor();
+
+  const search = page.getByRole('combobox');
+  await search.fill('boot');
+  await page.getByRole('option', { name: /boot/ }).first().waitFor();
+  await search.press('Enter');
+  await canvasReady(page, 'symbols');
+
+  const panel = page.locator('.relation-panel');
+  await panel.waitFor();
+  const swiftPing = panel.locator('.relation-item', { hasText: 'ios/Device.swift' });
+  const kotlinPing = panel.locator('.relation-item', { hasText: 'android/DeviceModule.kt' });
+  const javaPing = panel.locator('.relation-item', { hasText: 'android/JavaDevice.java' });
+  await swiftPing.waitFor();
+  await kotlinPing.waitFor();
+  await javaPing.waitFor();
+  await swiftPing.getByRole('button', { name: 'L9' }).waitFor();
+  await kotlinPing.getByRole('button', { name: 'L9' }).waitFor();
+  await javaPing.getByRole('button', { name: 'L10' }).waitFor();
+  assert.equal(await panel.locator('.relation-item', { hasText: 'unregistered' }).count(), 0);
+  assert.equal(await panel.locator('.relation-loc', { hasText: 'L16' }).count(), 0);
+
+  // Reverse lookup from Swift Device.ping to JS caller boot (L9), excluding shadowed L16
+  await swiftPing.locator('.relation-node').click();
+  await canvasReady(page, 'symbols');
+  await page.locator('.source-path').filter({ hasText: /^ios\/Device\.swift$/ }).waitFor();
+  await panel.locator('.relation-target', { hasText: 'DeviceModule.ping' }).waitFor();
+  const caller = panel.locator('.relation-item', { hasText: 'boot' });
+  await caller.waitFor();
+  await caller.getByRole('button', { name: 'L9' }).waitFor();
+  assert.equal(await panel.locator('.relation-item', { hasText: 'shadow' }).count(), 0);
 });

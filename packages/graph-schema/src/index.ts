@@ -97,6 +97,23 @@ export type FileDetail = {
   change?: FileChange;
 };
 export type SourceWindow = { path: string; startLine: number; endLine: number; line: number; text: string; githubUrl?: string };
+export type SearchItem =
+  | { kind: 'file'; entityId: string; fileId: string; name: string; path: string }
+  | { kind: 'symbol'; entityId: string; fileId: string; name: string; path: string; qualifiedName: string; symbolKind: string; declaration: SourceRange };
+export type SearchResponse = { snapshotId: string; items: SearchItem[]; nextOffset: number | null };
+export type RelationDirection = 'in' | 'out' | 'both';
+export type RelationKind = Extract<EdgeKind, 'staticCall' | 'nativeBridge'>;
+export type RelationEndpoint =
+  | { kind: 'file'; entityId: string; fileId: string; name: string; path: string }
+  | { kind: 'symbol'; entityId: string; fileId: string; name: string; path: string; declaration: SourceRange };
+export type RelationItem = {
+  id: string;
+  kind: RelationKind;
+  from: RelationEndpoint;
+  to: RelationEndpoint;
+  locations: SourceRange[];
+};
+export type RelationsResponse = { snapshotId: string; items: RelationItem[]; nextOffset: number | null };
 export type AnalysisEvent =
   | { type: 'progress'; stage: string; progress: number }
   | { type: 'overview'; graph: OverviewGraph }

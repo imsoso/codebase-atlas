@@ -3,14 +3,20 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import type {
-  Edge, EvidenceFile, FileDetail, FileNode, FullGraph, MapLayout, ModuleDetail, Overview, OverviewGraph, SourceWindow, Symbol,
+  Edge, EvidenceFile, FileDetail, FileNode, FullGraph, MapLayout, ModuleDetail, Overview, OverviewGraph,
+  RelationDirection, RelationEndpoint, RelationItem, RelationKind, RelationsResponse,
+  SearchItem, SearchResponse, SourceWindow, Symbol,
 } from '../../../packages/graph-schema/src/index.ts';
+import { pathOrder } from '../../../packages/graph-schema/src/index.ts';
 import { planTour } from '../../../packages/tour/src/index.ts';
 import { AtlasError, errorInfo } from './errors.ts';
 import type { Input } from './input.ts';
 
 const maxSourceBytes = 32 * 1024;
 const idPattern = /^[a-z][a-z\d-]{0,127}$/i;
+const relationKinds = new Set<RelationKind>(['staticCall', 'nativeBridge']);
+const relationDirections = new Set<RelationDirection>(['in', 'out', 'both']);
+const short = (path: string) => path.split('/').at(-1) ?? path;
 const contentTypes: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -38,6 +44,26 @@ function append<T>(index: Map<string, T[]>, key: string, item: T) {
   else index.set(key, [item]);
 }
 
+function parseIntParam(params: URLSearchParams, name: string, fallback: number, min: number, max: number) {
+  const values = params.getAll(name);
+  if (values.length > 1) throw new AtlasError('INVALID_PARAMETER', `Duplicate ${name} parameter`);
+  if (values.length === 0) return fallback;
+  const raw = values[0];
+  if (!/^\d{1,10}$/.test(raw)) throw new AtlasError('INVALID_PARAMETER', `Invalid ${name} parameter`);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new AtlasError('INVALID_PARAMETER', `${name} must be between ${min} and ${max}`);
+  }
+  return value;
+}
+
+type SearchEntry = {
+  item: SearchItem;
+  nameLower: string;
+  qualLower?: string;
+  pathLower: string;
+};
+
 function buildIndex(graph: FullGraph, layout: MapLayout) {
   const files = new Map(layout.files.map(file => {
     const change = graph.changes?.files[file.path];
@@ -50,6 +76,19 @@ function buildIndex(graph: FullGraph, layout: MapLayout) {
   for (const symbol of symbols.values()) append(fileSymbols, symbol.fileId, symbol);
   const fileEdges = new Map<string, Edge[]>();
   const moduleEdges = new Map<string, Edge[]>();
+  const relationsIn = new Map<string, RelationItem[]>();
+  const relationsOut = new Map<string, RelationItem[]>();
+
+  const endpoint = (id: string): RelationEndpoint | undefined => {
+    const symbol = symbols.get(id);
+    if (symbol) {
+      const file = files.get(symbol.fileId);
+      return file ? { kind: 'symbol', entityId: symbol.id, fileId: symbol.fileId, name: symbol.qualifiedName, path: file.path, declaration: symbol.declaration } : undefined;
+    }
+    const file = files.get(id);
+    return file ? { kind: 'file', entityId: file.id, fileId: file.id, name: short(file.path), path: file.path } : undefined;
+  };
+
   for (const edge of graph.edges) {
     const from = files.get(symbols.get(edge.fromId)?.fileId ?? edge.fromId);
     const to = files.get(symbols.get(edge.toId)?.fileId ?? edge.toId);
@@ -58,8 +97,42 @@ function buildIndex(graph: FullGraph, layout: MapLayout) {
     if (from.id !== to.id) append(fileEdges, to.id, edge);
     append(moduleEdges, from.moduleId, edge);
     if (from.moduleId !== to.moduleId) append(moduleEdges, to.moduleId, edge);
+    if (edge.kind === 'staticCall' || edge.kind === 'nativeBridge') {
+      const fromEnd = endpoint(edge.fromId);
+      const toEnd = endpoint(edge.toId);
+      if (fromEnd && toEnd) {
+        const relation: RelationItem = { id: edge.id, kind: edge.kind, from: fromEnd, to: toEnd, locations: edge.locations };
+        append(relationsOut, edge.fromId, relation);
+        append(relationsIn, edge.toId, relation);
+      }
+    }
   }
-  return { files, moduleFiles, symbols, fileSymbols, fileEdges, moduleEdges };
+
+  const searchEntries: SearchEntry[] = [];
+  for (const symbol of symbols.values()) {
+    const file = files.get(symbol.fileId);
+    if (!file) continue;
+    searchEntries.push({
+      item: {
+        kind: 'symbol', entityId: symbol.id, fileId: symbol.fileId,
+        name: symbol.name, path: file.path, qualifiedName: symbol.qualifiedName,
+        symbolKind: symbol.kind, declaration: symbol.declaration,
+      },
+      nameLower: symbol.name.toLowerCase(),
+      qualLower: symbol.qualifiedName.toLowerCase(),
+      pathLower: file.path.toLowerCase(),
+    });
+  }
+  for (const file of files.values()) {
+    const name = short(file.path);
+    searchEntries.push({
+      item: { kind: 'file', entityId: file.id, fileId: file.id, name, path: file.path },
+      nameLower: name.toLowerCase(),
+      pathLower: file.path.toLowerCase(),
+    });
+  }
+
+  return { files, moduleFiles, symbols, fileSymbols, fileEdges, moduleEdges, relationsIn, relationsOut, searchEntries };
 }
 
 function sourceWindow(text: string, filePath: string, target: number, input: Input, end?: number): SourceWindow {
@@ -118,10 +191,10 @@ export async function createAtlasServer(staticRoot: string) {
       return;
     }
 
-    const match = /^\/api\/v1\/snapshots\/([^/]+)\/(overview|modules|files|source|tour)(?:\/([^/]+))?$/.exec(pathname);
+    const match = /^\/api\/v1\/snapshots\/([^/]+)\/(overview|modules|files|source|tour|search|relations)(?:\/([^/]+))?$/.exec(pathname);
     if (match) {
       const [, snapshotId, resource, entityId] = match;
-      const needsEntity = resource === 'modules' || resource === 'files' || resource === 'source';
+      const needsEntity = resource === 'modules' || resource === 'files' || resource === 'source' || resource === 'relations';
       if (!idPattern.test(snapshotId) || needsEntity !== Boolean(entityId) || entityId && !idPattern.test(entityId)) {
         throw new AtlasError('INVALID_PARAMETER', 'Invalid snapshot or entity ID');
       }
@@ -145,6 +218,74 @@ export async function createAtlasServer(staticRoot: string) {
       if (resource === 'files' && !file || resource === 'modules' && !overview.modules.some(module => module.id === id)) {
         throw new AtlasError('UNKNOWN_ENTITY', 'Unknown map entity', 404);
       }
+
+      if (resource === 'search') {
+        const queries = url.searchParams.getAll('q');
+        if (queries.length !== 1) throw new AtlasError('INVALID_PARAMETER', 'Missing or duplicate search query');
+        const q = queries[0].trim();
+        if (q.length < 1 || q.length > 128) throw new AtlasError('INVALID_PARAMETER', 'Search query must be 1-128 characters');
+        const limit = parseIntParam(url.searchParams, 'limit', 20, 1, 100);
+        const offset = parseIntParam(url.searchParams, 'offset', 0, 0, Number.MAX_SAFE_INTEGER);
+        if (!index || !full || !layout) {
+          if (state === 'error') throw new AtlasError('DETAIL_FAILED', failure?.message ?? 'Detail generation failed', 500);
+          throw new AtlasError('DETAIL_PENDING', 'Detail is being generated', 503);
+        }
+        const needle = q.toLowerCase();
+        const scored: { score: number; item: SearchItem }[] = [];
+        for (const entry of index.searchEntries) {
+          let score = -1;
+          if (entry.nameLower === needle || entry.qualLower === needle || entry.pathLower === needle) score = 0;
+          else if (entry.nameLower.startsWith(needle) || entry.qualLower?.startsWith(needle)) score = 1;
+          else if (entry.nameLower.includes(needle) || entry.qualLower?.includes(needle)) score = 2;
+          else if (entry.pathLower.includes(needle)) score = 3;
+          if (score >= 0) scored.push({ score, item: entry.item });
+        }
+        scored.sort((a, b) => a.score - b.score
+          || (a.item.kind === b.item.kind ? 0 : a.item.kind === 'symbol' ? -1 : 1)
+          || pathOrder(a.item.entityId, b.item.entityId));
+        const items = scored.slice(offset, offset + limit).map(entry => entry.item);
+        const nextOffset = offset + items.length < scored.length ? offset + items.length : null;
+        const body: SearchResponse = { snapshotId: full.snapshotId, items, nextOffset };
+        send(res, 200, body);
+        return;
+      }
+
+      if (resource === 'relations') {
+        const directions = url.searchParams.getAll('direction');
+        if (directions.length > 1) throw new AtlasError('INVALID_PARAMETER', 'Duplicate direction parameter');
+        const direction = (directions[0] ?? 'both') as RelationDirection;
+        if (!relationDirections.has(direction)) throw new AtlasError('INVALID_PARAMETER', 'Invalid relation direction');
+        const rawKinds = url.searchParams.getAll('kind');
+        for (const kind of rawKinds) {
+          if (!relationKinds.has(kind as RelationKind)) throw new AtlasError('INVALID_PARAMETER', 'Invalid relation kind');
+        }
+        const kinds = new Set(rawKinds as RelationKind[]);
+        const limit = parseIntParam(url.searchParams, 'limit', 20, 1, 100);
+        const offset = parseIntParam(url.searchParams, 'offset', 0, 0, Number.MAX_SAFE_INTEGER);
+        if (!index || !full || !layout) {
+          if (state === 'error') throw new AtlasError('DETAIL_FAILED', failure?.message ?? 'Detail generation failed', 500);
+          throw new AtlasError('DETAIL_PENDING', 'Detail is being generated', 503);
+        }
+        if (!index.files.has(id) && !index.symbols.has(id)) {
+          throw new AtlasError('UNKNOWN_ENTITY', 'Unknown map entity', 404);
+        }
+        const combined = new Map<string, RelationItem>();
+        if (direction === 'in' || direction === 'both') {
+          for (const item of index.relationsIn.get(id) ?? []) combined.set(item.id, item);
+        }
+        if (direction === 'out' || direction === 'both') {
+          for (const item of index.relationsOut.get(id) ?? []) combined.set(item.id, item);
+        }
+        const filtered = [...combined.values()]
+          .filter(item => kinds.size === 0 || kinds.has(item.kind))
+          .sort((a, b) => pathOrder(a.id, b.id));
+        const items = filtered.slice(offset, offset + limit);
+        const nextOffset = offset + items.length < filtered.length ? offset + items.length : null;
+        const body: RelationsResponse = { snapshotId: full.snapshotId, items, nextOffset };
+        send(res, 200, body);
+        return;
+      }
+
       if (!index || !full || !layout) {
         if (state === 'error') throw new AtlasError('DETAIL_FAILED', failure?.message ?? 'Detail generation failed', 500);
         throw new AtlasError('DETAIL_PENDING', 'Detail is being generated', 503);
