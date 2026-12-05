@@ -36,7 +36,7 @@
     "url": "https://github.com/imsoso/codebase-atlas/issues"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18.0"
   },
   "bin": {
     "codebase-atlas": "dist/cli.js"
